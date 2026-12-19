@@ -125,7 +125,7 @@ export function ReportEventView({ onSealed }: ReportEventViewProps) {
       key: 'desc',
       label: 'Description',
       value:
-        'Hands-on technical bootcamp on Edge AI and agentic architectures hosted at Faraday Seminar Hall, MEC Thrikkakara. Zero attendee PII included.',
+        'Hands-on technical bootcamp on Edge AI and agentic architectures hosted at Faraday Seminar Hall, Christ College of Engineering (Autonomous), Irinjalakuda. Zero attendee PII included.',
     },
   ];
 
@@ -138,7 +138,7 @@ export function ReportEventView({ onSealed }: ReportEventViewProps) {
       ieee_attended: attendanceChoice === 'merged' ? 18 : 16,
       guests_attended: 9,
       speaker_email: speakerEmail || null,
-      location: 'Faraday Seminar Hall, MEC Thrikkakara',
+      location: 'Faraday Seminar Hall, Christ College of Engineering (Autonomous), Irinjalakuda',
       pii_scrubbed: true,
     },
     null,
@@ -149,7 +149,7 @@ export function ReportEventView({ onSealed }: ReportEventViewProps) {
 - **Category:** 2 — Technical
 - **Hosts:** SBC35681 (Primary), STB35681, CH10014
 - **Attendance:** ${attendanceChoice === 'merged' ? 18 : 16} IEEE Members, 9 Guests
-- **Venue:** Faraday Seminar Hall, MEC Thrikkakara
+- **Venue:** Faraday Seminar Hall, Christ College of Engineering (Autonomous), Irinjalakuda
 - **Verification:** Faithfulness Judge 0.96 · Local Zero-PII Aggregation`;
 
   return (
@@ -233,7 +233,7 @@ export function ReportEventView({ onSealed }: ReportEventViewProps) {
                     onClick={handleLoadDemo}
                     className="px-5 py-2.5 rounded-full bg-[#e9ccff] border border-black font-ui text-[13px] font-bold text-black cursor-pointer hover:bg-[#ffd731] transition-colors"
                   >
-                    Load MEC Dec 12 Bootcamp Bundle
+                    Load CCE Dec 12 Bootcamp Bundle
                   </button>
                 </div>
               </div>

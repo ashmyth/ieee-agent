@@ -14,8 +14,8 @@ import type {
 export const OU_OPTIONS: OUOption[] = [
   {
     id: 'mec_sb_cs',
-    shortLabel: 'MEC SB + CS SBC',
-    unitName: 'Model Engineering College SB (STB35681) & CS Chapter (SBC35681)',
+    shortLabel: 'CCE SB + CS SBC',
+    unitName: 'Christ College of Engineering (Autonomous), Irinjalakuda SB (STB35681) & CS Chapter (SBC35681)',
     primarySpoid: 'SBC35681',
     parentSbSpoid: 'STB35681',
   },
@@ -156,13 +156,13 @@ export const EVIDENCE_LINES: EvidenceLine[] = [
   {
     lineNo: 11,
     source: 'Poster',
-    text: '"Edge AI & Agentic Systems Bootcamp — 12 Dec 2026 · IEEE CS SBC MEC"',
+    text: '"Edge AI & Agentic Systems Bootcamp — 12 Dec 2026 · IEEE CS SBC CCE"',
     tag: 'title',
   },
   {
     lineNo: 12,
     source: 'WhatsApp Chat',
-    text: '"Session ended 1:15 PM at Faraday Seminar Hall, MEC Thrikkakara!"',
+    text: '"Session ended 1:15 PM at Faraday Seminar Hall, Christ College of Engineering (Autonomous), Irinjalakuda!"',
     tag: 'venue',
   },
   {
@@ -212,20 +212,20 @@ export const CATCH_UP_OPTIONS: CatchUpOption[] = [
     detail: 'Clears SB + CS SBC + Section (Avoids Dec 15–23 Exam Blackout)',
     prepDays: '3 days',
     proves: 'SB 4/4 [OK] · CS Tech 2/2 [OK] · Rebate $264.00 [UNLOCKED]',
-    emailSubject: 'Invitation: IEEE CS Kerala x MEC SB 1-Hr Virtual Tech Talk (Dec 26)',
-    emailBody: `Subject: Invitation: IEEE CS Kerala x MEC SB 1-Hr Virtual Tech Talk
+    emailSubject: 'Invitation: IEEE CS Kerala x CCE SB 1-Hr Virtual Tech Talk (Dec 26)',
+    emailBody: `Subject: Invitation: IEEE CS Kerala x CCE SB 1-Hr Virtual Tech Talk
 
 Dear Dr. Menon,
 
-On behalf of IEEE Student Branch MEC (STB35681) and IEEE Computer Society SBC (SBC35681), we would be honored to invite you as the Distinguished Speaker for a 1-hour virtual technical session on "GenAI in Industry" scheduled for December 26, 2026 (7:00 PM – 8:00 PM IST).
+On behalf of IEEE Student Branch, Christ College of Engineering (Autonomous), Irinjalakuda (STB35681) and IEEE Computer Society SBC (SBC35681), we would be honored to invite you as the Distinguished Speaker for a 1-hour virtual technical session on "GenAI in Industry" scheduled for December 26, 2026 (7:00 PM – 8:00 PM IST).
 
 Your session will directly help engineering students connect agentic AI systems to real production deployments, and will be jointly hosted with IEEE CS Kerala Chapter (CH10014).
 
 Please let us know your availability and share a short bio & photo for the official IEEE vTools listing.
 
 Warm regards,
-Ashmyth S. — Chair, IEEE SB MEC (#94827163)`,
-    whatsappBlurb: `IEEE CS SBC MEC x Kerala Chapter present:
+Ashmyth S. — Chair, IEEE SB CCE (#94827163)`,
+    whatsappBlurb: `IEEE CS SBC CCE x Kerala Chapter present:
 "GenAI in Industry" — 1-Hr Virtual Technical Talk
 
 Date: Sat, Dec 26, 2026 | 7:00 PM IST
@@ -249,22 +249,22 @@ RSVP link drops tomorrow. Don't miss the final flagship CS session of 2026!`,
     detail: 'Faraday Seminar Hall · Student-led RAG & Tool-Calling Lab (Post-Exam)',
     prepDays: '4 days',
     proves: 'SB 4/4 [OK] · CS Tech 2/2 [OK] · Rebate $264.00 [UNLOCKED]',
-    emailSubject: 'Room Booking & Faculty Advisor Approval: MEC Peer Hands-On Lab (Dec 28)',
-    emailBody: `Subject: Room Booking & Faculty Advisor Approval: MEC Peer Hands-On Lab
+    emailSubject: 'Room Booking & Faculty Advisor Approval: CCE Peer Hands-On Lab (Dec 28)',
+    emailBody: `Subject: Room Booking & Faculty Advisor Approval: CCE Peer Hands-On Lab
 
 Dear Branch Counselor,
 
-Following the completion of university semester exams on Dec 23, IEEE CS SBC MEC (SBC35681) requests approval to host a 2-hour peer-led Hands-On Lab & Membership Drive in Faraday Seminar Hall on December 28, 2026 (2:00 PM – 4:00 PM IST).
+Following the completion of university semester exams on Dec 23, IEEE CS SBC, Christ College of Engineering (Autonomous), Irinjalakuda (SBC35681) requests approval to host a 2-hour peer-led Hands-On Lab & Membership Drive in Faraday Seminar Hall on December 28, 2026 (2:00 PM – 4:00 PM IST).
 
 No external travel funding is required. Attendance will be tracked locally via our zero-PII IEEE Ops pipeline and submitted to vTools within 24 hours.
 
 Best regards,
-Ashmyth S. — Chair, IEEE SB MEC (#94827163)`,
+Ashmyth S. — Chair, IEEE SB CCE (#94827163)`,
     whatsappBlurb: `Post-exam build sprint!
 Hands-On Lab: Build Your First Agentic AI Tool + IEEE Membership Drive
 
 Date: Mon, Dec 28, 2026 | 2:00 PM – 4:00 PM IST
-Venue: Faraday Seminar Hall, MEC
+Venue: Faraday Seminar Hall, Christ College of Engineering (Autonomous), Irinjalakuda
 Bring your laptop! Certificates & IEEE vTools credit included.`,
     checklist: [
       'T-6 (Dec 22): Reserve Faraday Seminar Hall & lab Wi-Fi credentials',
