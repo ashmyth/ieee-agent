@@ -37,15 +37,15 @@ class StructuredGateway:
         if budget:
             budget.check_before_call()
 
-        content: list[dict] = [{"type": "text", "text": user_text}]
-        if image_bytes:
+        has_gemini = bool(self.settings.gemini_api_key.get_secret_value().strip())
+        if image_bytes and has_gemini:
             b64 = base64.b64encode(image_bytes).decode("ascii")
-            content.append(
-                {
-                    "type": "image_url",
-                    "image_url": {"url": f"data:image/png;base64,{b64}"},
-                }
-            )
+            content: str | list[dict] = [
+                {"type": "text", "text": user_text},
+                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+            ]
+        else:
+            content = user_text
 
         result, raw = await self.client.chat.completions.create_with_completion(
             model="ieee-primary",

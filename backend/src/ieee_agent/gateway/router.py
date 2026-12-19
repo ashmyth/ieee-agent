@@ -63,7 +63,7 @@ def build_litellm_router(settings: Settings) -> Router | None:
             {
                 "model_name": "ieee-fallback" if gemini_key else "ieee-primary",
                 "litellm_params": {
-                    "model": "groq/meta-llama/llama-4-scout-17b-16e-instruct",
+                    "model": "groq/openai/gpt-oss-120b",
                     "api_key": groq_key,
                     "timeout": settings.llm_wall_timeout_sec,
                 },
