@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import {
   Activity,
+  Building2,
   ChevronDown,
   FileUp,
   GitBranch,
@@ -44,78 +45,83 @@ export function AppShell({
       {/* Top Marquee Banner — Slush signature full-bleed strip */}
       <MarqueeBanner />
 
-      {/* Top 56px Context Bar */}
-      <header className="sticky top-0 z-30 h-[60px] w-full bg-white border-b border-black px-4 lg:px-6 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          {/* Authentic IEEE SB CCE Logo Mark */}
-          <button
-            type="button"
-            onClick={() => onSelectTab('overview')}
-            className="flex items-center gap-2.5 pr-3 border-r border-black/20 cursor-pointer shrink-0"
-            aria-label="IEEE Ops home"
+      {/* Top 60px Context Bar — evenly distributed on desktop, compact icon controls on mobile */}
+      <header className="sticky top-0 z-30 h-[60px] w-full bg-white border-b border-black px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
+        {/* Authentic IEEE SB CCE Logo Mark */}
+        <button
+          type="button"
+          onClick={() => onSelectTab('overview')}
+          className="flex items-center gap-2.5 sm:pr-4 sm:border-r sm:border-black/20 cursor-pointer shrink-0"
+          aria-label="IEEE Ops home"
+        >
+          <img
+            src="/ieee-logo.svg"
+            alt="IEEE SB CCE"
+            className="h-6 sm:h-7 w-auto object-contain"
+          />
+          <span className="hidden sm:inline font-ui text-[14px] font-extrabold tracking-[-0.02em] text-black whitespace-nowrap">
+            IEEE Ops
+          </span>
+        </button>
+
+        {/* Unit Selector — compact Building2 icon on mobile, full pill on sm+ */}
+        <div className="relative flex items-center shrink-0">
+          <div className="sm:hidden w-9 h-9 rounded-full bg-[#e9ccff] border border-black flex items-center justify-center pointer-events-none">
+            <Building2 className="w-4 h-4 text-black" strokeWidth={2.2} />
+          </div>
+          <select
+            aria-label="Select Organizational Unit"
+            value={selectedOu.id}
+            onChange={(e) => {
+              const match = ouOptions.find((o) => o.id === e.target.value);
+              if (match) onSelectOu(match);
+            }}
+            className="absolute inset-0 opacity-0 sm:static sm:opacity-100 appearance-none bg-[#e9ccff] text-black border border-black rounded-full sm:pl-4 sm:pr-9 sm:py-1.5 font-ui text-[12px] font-bold tracking-[0.02em] cursor-pointer hover:bg-[#ffd731] transition-colors w-9 h-9 sm:w-auto sm:h-auto"
           >
-            <img
-              src="/ieee-logo.svg"
-              alt="IEEE SB CCE"
-              className="h-7 w-auto object-contain"
-            />
-            <span className="hidden sm:inline font-ui text-[14px] font-extrabold tracking-[-0.02em] text-black">
-              IEEE Ops
-            </span>
-          </button>
-
-          {/* Unit Selector Pill */}
-          <div className="relative flex items-center shrink-0">
-            <select
-              aria-label="Select Organizational Unit"
-              value={selectedOu.id}
-              onChange={(e) => {
-                const match = ouOptions.find((o) => o.id === e.target.value);
-                if (match) onSelectOu(match);
-              }}
-              className="appearance-none bg-[#e9ccff] text-black border border-black rounded-full pl-3.5 pr-8 py-1.5 font-ui text-[12px] font-bold tracking-[0.02em] cursor-pointer hover:bg-[#ffd731] transition-colors"
-            >
-              {ouOptions.map((ou) => (
-                <option key={ou.id} value={ou.id}>
-                  {ou.shortLabel}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-black absolute right-2.5 pointer-events-none" strokeWidth={2.5} />
-          </div>
-
-          {/* Live Sync Indicator */}
-          <div className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border border-black shrink-0">
-            <span
-              className={`w-2.5 h-2.5 rounded-full border border-black ${
-                backendLive ? 'bg-[#55db9c]' : 'bg-[#ffd731]'
-              }`}
-            />
-            <span className="font-mono-tab text-[11px] font-bold uppercase tracking-[0.02em]">
-              {backendLive ? 'vTools v8 Live' : 'vTools v8 Demo'}
-            </span>
-          </div>
+            {ouOptions.map((ou) => (
+              <option key={ou.id} value={ou.id}>
+                {ou.shortLabel}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            className="hidden sm:block w-3.5 h-3.5 text-black absolute right-3 pointer-events-none"
+            strokeWidth={2.5}
+          />
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenTrace}
-            className="lg:hidden w-9 h-9 rounded-full bg-white border border-black flex items-center justify-center hover:bg-[#e9e9e9] cursor-pointer"
-            aria-label="Open Trace Drawer"
-          >
-            <Activity className="w-4 h-4 text-black" strokeWidth={2.2} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectTab('report')}
-            className="btn-slush-primary inline-flex items-center gap-1.5 px-4 py-2 text-[12px] sm:text-[13px] whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" strokeWidth={2.6} />
-            <span className="hidden sm:inline">Report Event</span>
-            <span className="sm:hidden">Report</span>
-          </button>
+        {/* Live Sync Indicator (md+) */}
+        <div className="hidden md:inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-black shrink-0">
+          <span
+            className={`w-2.5 h-2.5 rounded-full border border-black ${
+              backendLive ? 'bg-[#55db9c]' : 'bg-[#ffd731]'
+            }`}
+          />
+          <span className="font-mono-tab text-[11px] font-bold uppercase tracking-[0.02em] whitespace-nowrap">
+            {backendLive ? 'vTools v8 Live' : 'vTools v8 Demo'}
+          </span>
         </div>
+
+        {/* Mobile Trace Icon (< lg) */}
+        <button
+          type="button"
+          onClick={onOpenTrace}
+          className="lg:hidden w-9 h-9 rounded-full bg-white border border-black flex items-center justify-center hover:bg-[#e9e9e9] cursor-pointer shrink-0"
+          aria-label="Open Trace Drawer"
+        >
+          <Activity className="w-4 h-4 text-black" strokeWidth={2.2} />
+        </button>
+
+        {/* Primary CTA — circular + icon on mobile, full pill on sm+ */}
+        <button
+          type="button"
+          onClick={() => onSelectTab('report')}
+          aria-label="Report Event"
+          className="btn-slush-primary inline-flex items-center justify-center gap-1.5 w-9 h-9 sm:w-auto sm:h-auto sm:px-5 sm:py-2 text-[13px] whitespace-nowrap shrink-0"
+        >
+          <Plus className="w-4 h-4" strokeWidth={2.6} />
+          <span className="hidden sm:inline">Report Event</span>
+        </button>
       </header>
 
       {/* Main Layout Shell */}
