@@ -38,17 +38,17 @@ export function CatchUpPlanView() {
       <section className="relative w-full bg-[#dceeff] border-b border-black overflow-hidden">
         <SlushRibbon
           variant="hero"
-          className="absolute top-12 inset-x-0 w-full h-[170px] sm:h-[210px] opacity-85"
+          className="absolute top-28 sm:top-16 inset-x-0 w-full h-[150px] sm:h-[200px] opacity-80"
         />
 
         <div className="relative z-10 max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div className="relative flex items-center gap-4">
-              <div>
-                <p className="font-ui text-[11px] font-bold uppercase tracking-[0.06em] text-black/70 mb-1">
+              <div className="space-y-3">
+                <span className="inline-block px-3 py-1 rounded-full bg-white border border-black font-ui text-[11px] font-bold uppercase tracking-[0.06em] text-black">
                   Proactive Planner + Simulation Proof
-                </p>
-                <h1 className="font-display text-[56px] sm:text-[84px] text-black leading-[0.8]">
+                </span>
+                <h1 className="font-display text-[48px] sm:text-[72px] lg:text-[84px] text-black leading-[0.96] sm:leading-[0.92]">
                   CATCH-UP PLAN
                 </h1>
               </div>
@@ -142,7 +142,7 @@ export function CatchUpPlanView() {
       <section className="w-full bg-white">
         <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <h2 className="font-display text-[44px] sm:text-[56px] text-black leading-[0.84]">
+            <h2 className="font-display text-[38px] sm:text-[56px] text-black leading-[0.96] sm:leading-[0.92]">
               1-CLICK ACTION KIT
             </h2>
             <div className="flex flex-wrap gap-2">

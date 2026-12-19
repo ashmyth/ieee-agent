@@ -58,12 +58,14 @@ body {
   overflow-x: hidden;
 }
 
-.font-display {
-  font-family: var(--font-lateral);
-  font-weight: 700;
-  line-height: 0.8;
-  letter-spacing: -0.01em;
-  text-transform: uppercase;
+@layer components {
+  .font-display {
+    font-family: var(--font-lateral);
+    font-weight: 700;
+    line-height: 0.94;
+    letter-spacing: -0.01em;
+    text-transform: uppercase;
+  }
 }
 
 .font-ui {
