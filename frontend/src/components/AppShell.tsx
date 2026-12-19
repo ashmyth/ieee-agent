@@ -40,7 +40,7 @@ export function AppShell({
   children,
 }: AppShellProps) {
   return (
-    <div className="min-h-screen w-full flex flex-col bg-[#dceeff] text-black">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden w-full flex flex-col bg-[#dceeff] text-black">
       {/* Top Marquee Banner — Slush signature full-bleed strip */}
       <MarqueeBanner />
 
@@ -119,9 +119,9 @@ export function AppShell({
       </header>
 
       {/* Main Layout Shell */}
-      <div className="flex flex-1 w-full">
-        {/* Desktop Left Navigation Rail (>= 1024px) */}
-        <aside className="hidden lg:flex flex-col justify-between w-[236px] shrink-0 bg-white border-r border-black p-5 sticky top-[60px] h-[calc(100vh-60px)]">
+      <div className="flex flex-1 min-h-0 w-full">
+        {/* Desktop Left Navigation Rail (>= 1024px) — stays fixed while main content scrolls */}
+        <aside className="hidden lg:flex flex-col justify-between w-[236px] shrink-0 bg-white border-r border-black p-5 h-full overflow-y-auto">
           <div className="space-y-6">
             <div>
               <p className="font-ui text-[11px] font-bold uppercase tracking-[0.06em] text-black/60 px-2 mb-3">
@@ -182,8 +182,8 @@ export function AppShell({
           </div>
         </aside>
 
-        {/* Active View Canvas */}
-        <main className="flex-1 min-w-0 pb-safe-nav">
+        {/* Active View Canvas — scrollable region on desktop */}
+        <main className="flex-1 min-w-0 lg:h-full lg:overflow-y-auto overflow-x-clip pb-safe-nav">
           {children}
         </main>
       </div>

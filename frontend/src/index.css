@@ -55,7 +55,7 @@ body {
   font-family: var(--font-aeonik-pro);
   font-feature-settings: "ss01" on, "tnum";
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 @layer components {
