@@ -15,17 +15,20 @@ IEEE Student Branches, Technical Chapters, and Sections risk **probation**, **fo
 5. **Proactive Catch-Up Planner + Closed-Loop `simulate_plan()`:** Proposes joint-event blueprints (e.g., 3-way co-hosted virtual DVP talk) and mathematically proves all deficits are cleared without colliding with university exam blackouts.
 
 ## Architecture & Best-of-Breed Stack
-- **LLM Gateway & Failover:** `litellm.Router`
+- **LLM Gateway & Failover:** Lightweight `AsyncOpenAI` multi-provider router (`Gemini 2.5 Flash` $\rightarrow$ `Groq Llama-4-Scout`)
 - **Structured Multimodal Extraction:** `instructor` + `Pydantic v2`
-- **Stateful Graph & HITL:** `langgraph` + `AsyncSqliteSaver`
-- **Security & Privacy:** `presidio-analyzer`, `presidio-anonymizer`, `filetype`, `defusedcsv`, `nh3`, `slowapi`, `Pillow`
-- **Tool Protocol:** `fastmcp` v4 (`stdio` & FastAPI `/mcp-server/mcp`)
-- **API & Observability:** `fastapi`, `sse-starlette`, `sqlmodel` (WAL `aiosqlite`), `opentelemetry-sdk`, `structlog`
+- **Stateful Graph & HITL:** `langgraph` + `AsyncSqliteSaver` (with HMAC-signed cold-start `state_token` rehydration for serverless)
+- **Security & Privacy:** Pure-Python + optional `presidio-analyzer` / `spacy`, `filetype`, `defusedcsv`, `nh3`, `slowapi`, `Pillow`
+- **Tool Protocol:** Optional `fastmcp` v4 (`stdio` & local FastAPI `/mcp-server/mcp`)
+- **API & Observability:** `fastapi`, `sse-starlette`, `opentelemetry-sdk`, `structlog`
 
-## Quick Start (Backend + Temp Test UI)
+## Quick Start (Full Stack: FastAPI + React/Vite)
 ```bash
 cp .env.example .env
 python3 -m pip install -e ".[dev]"
+
+# Optional: full spaCy/Presidio local NER model (pure-Python PII vault runs automatically if omitted)
+python3 -m pip install -e ".[local-nlp]"
 python3 -m pip install "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
 
 # Run full test suite
@@ -33,8 +36,11 @@ python3 -m pytest tests/ -v
 
 # Start backend server
 PYTHONPATH=backend/src python3 -m uvicorn ieee_agent.main:app --reload --port 8000
+
+# Start frontend console
+cd frontend && npm ci && npm run dev
 ```
 Open:
-- **Temporary Backend Test Harness:** `http://localhost:8000/temp-ui`
-- **OpenAPI Docs (for Frontend integration):** `http://localhost:8000/docs`
+- **IEEE Operations Console (Frontend):** `http://localhost:5173`
+- **OpenAPI Docs:** `http://localhost:8000/docs`
 - **MCP Server (stdio):** `PYTHONPATH=backend/src python3 -m ieee_agent.tools.mcp_server`
