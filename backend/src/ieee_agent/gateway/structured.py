@@ -45,7 +45,7 @@ _MONTH_MAP = {
 
 
 class StructuredGateway:
-    """Wraps Groq/Gemini OpenAI-compatible clients and OpenCode CLI with Pydantic enforcement."""
+    """Wraps Groq OpenAI-compatible client and OpenCode CLI with Pydantic enforcement."""
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
@@ -77,7 +77,7 @@ class StructuredGateway:
 
         b64 = base64.b64encode(image_bytes).decode("ascii") if image_bytes else None
 
-        # When an image is present, try vision-capable providers (e.g. Gemini / OpenCode VL) before text-only models.
+        # When an image is present, try vision-capable providers (Groq Qwen3.8-27B / OpenCode VL) before text-only models.
         candidate_targets = (
             [t for t in self.targets if t.supports_vision] + [t for t in self.targets if not t.supports_vision]
             if b64

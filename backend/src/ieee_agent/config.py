@@ -32,7 +32,6 @@ class Settings(BaseSettings):
     app_name: str = "IEEE Chapter Operations Agent"
 
     # LLM Provider Credentials (never serialized in logs or API responses)
-    gemini_api_key: SecretStr = SecretStr("")
     groq_api_key: SecretStr = SecretStr("")
 
     # OpenCode CLI Provider (uses local `opencode run` when enabled & installed)
@@ -106,10 +105,7 @@ class Settings(BaseSettings):
 
     @property
     def has_live_llm_key(self) -> bool:
-        return bool(
-            self.gemini_api_key.get_secret_value().strip()
-            or self.groq_api_key.get_secret_value().strip()
-        )
+        return bool(self.groq_api_key.get_secret_value().strip())
 
 
 @lru_cache

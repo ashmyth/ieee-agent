@@ -341,11 +341,11 @@ async def test_mocked_live_llm_passes_gate_1b(monkeypatch):
                     speaker_organization="IBS Software",
                     speaker_quote="Dr. Arjun Menon",
                 ),
-                {"model": "gemini-2.5-flash", "input_tokens": 100, "output_tokens": 50, "cost_usd": 0.0001, "fallback_triggered": False},
+                {"model": "qwen/qwen3.8-27b", "input_tokens": 100, "output_tokens": 50, "cost_usd": 0.0001, "fallback_triggered": False},
             )
         raise RuntimeError("skip judge")
 
-    monkeypatch.setenv("GEMINI_API_KEY", "test-fake-key")
+    monkeypatch.setenv("GROQ_API_KEY", "test-fake-key")
     from ieee_agent.config import get_settings
 
     get_settings.cache_clear()

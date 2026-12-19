@@ -67,7 +67,6 @@ def test_router_orders_opencode_based_on_preference(monkeypatch):
     s_default = Settings(
         _env_file=None,
         groq_api_key="gsk_test",
-        gemini_api_key="",
         enable_opencode_provider=True,
         prefer_opencode=False,
     )
@@ -78,7 +77,6 @@ def test_router_orders_opencode_based_on_preference(monkeypatch):
     s_prefer = Settings(
         _env_file=None,
         groq_api_key="gsk_test",
-        gemini_api_key="",
         enable_opencode_provider=True,
         prefer_opencode=True,
     )
@@ -92,7 +90,6 @@ def test_router_orders_opencode_based_on_preference(monkeypatch):
     s_only_opencode = Settings(
         _env_file=None,
         groq_api_key="",
-        gemini_api_key="",
         enable_opencode_provider=True,
     )
     targets_only = build_provider_targets(s_only_opencode)
@@ -114,7 +111,6 @@ async def test_gateway_routes_to_opencode_as_sole_provider(monkeypatch):
     settings = Settings(
         _env_file=None,
         groq_api_key="",
-        gemini_api_key="",
         enable_opencode_provider=True,
     )
     gateway = StructuredGateway(settings)

@@ -1,4 +1,4 @@
-"""Multi-Provider LLM Router (Groq / Gemini / OpenCode CLI) + Execution Budget."""
+"""Multi-Provider LLM Router (Groq Qwen3.8-27B Vision / GPT-OSS-120B / OpenCode CLI) + Execution Budget."""
 
 from dataclasses import dataclass, field
 
@@ -9,17 +9,14 @@ from .opencode_client import is_opencode_available
 
 PRIMARY_MODEL = "qwen/qwen3.8-27b"
 FALLBACK_MODEL = "openai/gpt-oss-120b"
-GEMINI_MODEL = "gemini-2.5-flash"
 OPENCODE_DEFAULT_MODEL = "opencode-go/gemini-4-argon"
 
 _GROQ_OPENAI_BASE_URL = "https://api.groq.com/openai/v1"
-_GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 # Approximate USD per 1M tokens for transparent run cost estimation
 _PRICING_PER_1M: dict[str, tuple[float, float]] = {
     PRIMARY_MODEL: (0.80, 4.00),
     FALLBACK_MODEL: (0.33, 0.71),
-    GEMINI_MODEL: (0.15, 0.60),
     OPENCODE_DEFAULT_MODEL: (0.0, 0.0),
     "opencode-go/deepseek-v4.1-flash": (0.0, 0.0),
 }
@@ -73,27 +70,22 @@ class AgentExecutionBudget:
 def get_configured_model_labels(settings: Settings) -> tuple[str, str, str]:
     """Return (primary_model, fallback_model, default_active_model) matching configured providers."""
     groq_key = settings.groq_api_key.get_secret_value().strip()
-    gemini_key = settings.gemini_api_key.get_secret_value().strip()
     opencode_ready = is_opencode_available(settings)
 
     if settings.prefer_opencode and opencode_ready:
-        fallback = PRIMARY_MODEL if groq_key else (GEMINI_MODEL if gemini_key else settings.opencode_fallback_model)
+        fallback = PRIMARY_MODEL if groq_key else settings.opencode_fallback_model
         return settings.opencode_model, fallback, settings.opencode_model
     if groq_key:
-        fallback = GEMINI_MODEL if gemini_key else (settings.opencode_model if opencode_ready else FALLBACK_MODEL)
-        return PRIMARY_MODEL, fallback, PRIMARY_MODEL
-    if gemini_key:
         fallback = settings.opencode_model if opencode_ready else FALLBACK_MODEL
-        return GEMINI_MODEL, fallback, GEMINI_MODEL
+        return PRIMARY_MODEL, fallback, PRIMARY_MODEL
     if opencode_ready:
         return settings.opencode_model, settings.opencode_fallback_model, settings.opencode_model
     return PRIMARY_MODEL, FALLBACK_MODEL, "deterministic-local-parser"
 
 
 def build_provider_targets(settings: Settings) -> list[ProviderTarget]:
-    """Build ordered LLM targets across Groq, Gemini, and OpenCode CLI."""
+    """Build ordered LLM targets across Groq and OpenCode CLI."""
     groq_key = settings.groq_api_key.get_secret_value().strip()
-    gemini_key = settings.gemini_api_key.get_secret_value().strip()
     opencode_ready = is_opencode_available(settings)
 
     api_targets: list[ProviderTarget] = []
@@ -124,21 +116,6 @@ def build_provider_targets(settings: Settings) -> list[ProviderTarget]:
                 ),
                 is_fallback=True,
                 supports_vision=False,
-            )
-        )
-    if gemini_key:
-        api_targets.append(
-            ProviderTarget(
-                name="gemini",
-                model=GEMINI_MODEL,
-                client=AsyncOpenAI(
-                    api_key=gemini_key,
-                    base_url=_GEMINI_OPENAI_BASE_URL,
-                    timeout=settings.llm_wall_timeout_sec,
-                    max_retries=1,
-                ),
-                is_fallback=bool(groq_key),
-                supports_vision=True,
             )
         )
 
