@@ -93,8 +93,11 @@ class VToolsSyncService:
 
         offline = force_offline or self.settings.vtools_offline_only
         if not offline and cache_path.exists():
-            raw_cache = json.loads(cache_path.read_text(encoding="utf-8"))
-            return normalize_vtools_v8_payload(raw_cache), "DISK_CACHE"
+            try:
+                raw_cache = json.loads(cache_path.read_text(encoding="utf-8"))
+                return normalize_vtools_v8_payload(raw_cache), "DISK_CACHE"
+            except Exception as exc:
+                logger.warning("vtools_cache_corrupt", error=str(exc))
 
         raw_snap = json.loads(Path(snapshot_path).read_text(encoding="utf-8"))
         return normalize_vtools_v8_payload(raw_snap), "OFFLINE_SNAPSHOT"

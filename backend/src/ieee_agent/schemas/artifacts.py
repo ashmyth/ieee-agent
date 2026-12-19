@@ -120,6 +120,7 @@ class ExtractedNarrativeDraft(BaseModel):
     faculty_walkin_count: int = 0
     faculty_walkin_quote: str | None = None
     contact_email: str | None = None
+    poster_ocr_text: str | None = None
 
 
 class OutreachDraft(BaseModel):

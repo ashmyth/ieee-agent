@@ -9,17 +9,32 @@ import secrets
 from collections.abc import Iterable
 
 import filetype
-from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
-from presidio_analyzer.nlp_engine import NlpEngineProvider
-from presidio_anonymizer import AnonymizerEngine
-from presidio_anonymizer.entities import OperatorConfig
 
 from ..schemas.artifacts import AttendanceSummary
 from .injection_guard import PromptInjectionGuard
 
+try:  # Optional heavy NLP stack (local); serverless uses pure-Python scrubber below
+    from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
+    from presidio_analyzer.nlp_engine import NlpEngineProvider
+    from presidio_anonymizer import AnonymizerEngine
+    from presidio_anonymizer.entities import OperatorConfig
+
+    _HAS_PRESIDIO = True
+except ImportError:  # pragma: no cover - exercised in slim serverless builds
+    _HAS_PRESIDIO = False
+
 _BAD_IEEE_IDS = {"00000000", "11111111", "12345678", "99999999", "87654321"}
 _TRUTHY = {"yes", "y", "true", "1", "checked", "present", "attended"}
 _FALSY = {"no", "n", "false", "0", "absent", "no-show", "cancelled"}
+
+_RE_URL = re.compile(r"https?://\S+")
+_RE_EMAIL = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_RE_PHONE = re.compile(r"(?:\+91[\-\s]?)?[6-9]\d{4}[\-\s]?\d{5}\b")
+_RE_IEEE_EXPLICIT = re.compile(r"(?i)\bieee[\s#:\-]*(?:sm|m|gsm|id)?[\s#:\-]*\d{8}\b")
+_RE_IEEE_8DIGIT = re.compile(r"#?\b[1-9]\d{7}\b")
+_RE_SECRET = re.compile(r"(?:AIza[0-9A-Za-z_\-]{35}|gsk_[0-9A-Za-z]{20,}|(?:ghp|github_pat)_[0-9A-Za-z_]{20,})")
+_RE_CHAT_SENDER = re.compile(r"(\]\s+)([A-Z][a-z]+(?:\s+[A-Z][a-zA-Z.]*)?(?:\s*\([^)]*\))?)(\s*:)")
+_RE_HONORIFIC_NAME = re.compile(r"\b(?:Dr|Prof|Mr|Ms|Mrs|Er)\.?\s+[A-Z][a-z]+(?:\s+[A-Z][a-zA-Z.]*){0,2}")
 
 
 def _clean_ieee_id(raw: str | None) -> tuple[str | None, str | None]:
@@ -75,6 +90,7 @@ def process_attendance_csv_locally(
     ephemeral_salt = secrets.token_bytes(32)
     seen_hashes: set[str] = set()
     guard = injection_guard or PromptInjectionGuard()
+    vault = PresidioTextVault() if include_anonymized_feedback else None
 
     total_raw = 0
     dupes = 0
@@ -90,13 +106,15 @@ def process_attendance_csv_locally(
     for row in reader:
         total_raw += 1
 
-        # Quarantine prompt-injection attempts inside feedback/comment cells
-        fb_raw = (row.get(feedback_col) or "").strip() if feedback_col else ""
-        if fb_raw:
-            scan = guard.scan(fb_raw)
-            if scan.quarantined:
-                quarantined_rows += 1
-                continue
+        # Quarantine prompt-injection attempts inside ANY cell in the row
+        row_quarantined = False
+        for cell_val in row.values():
+            if cell_val and guard.scan(str(cell_val)).quarantined:
+                row_quarantined = True
+                break
+        if row_quarantined:
+            quarantined_rows += 1
+            continue
 
         # Filter registered no-shows
         if checkin_col:
@@ -129,8 +147,10 @@ def process_attendance_csv_locally(
             if join_col and (row.get(join_col) or "").strip().lower() in _TRUTHY:
                 interested_count += 1
 
-        if include_anonymized_feedback and fb_raw and len(feedback_snippets) < 10:
-            feedback_snippets.append(fb_raw[:280])
+        fb_raw = (row.get(feedback_col) or "").strip() if feedback_col else ""
+        if include_anonymized_feedback and fb_raw and len(feedback_snippets) < 10 and vault is not None:
+            scrubbed_fb, _ = vault.scrub(fb_raw[:280])
+            feedback_snippets.append(scrubbed_fb)
 
     return AttendanceSummary(
         total_raw_rows=total_raw,
@@ -152,6 +172,11 @@ class PresidioTextVault:
     """Scrubs PII & accidentally pasted API keys from free text before LLM egress."""
 
     def __init__(self) -> None:
+        self.analyzer = None
+        self.anonymizer = None
+        if not _HAS_PRESIDIO:
+            return
+
         try:
             provider = NlpEngineProvider(
                 nlp_configuration={
@@ -161,13 +186,11 @@ class PresidioTextVault:
             )
             nlp_engine = provider.create_engine()
         except Exception:
-            # Offline/test fallback if model isn't downloaded
             nlp_engine = None
 
         self.analyzer = AnalyzerEngine(nlp_engine=nlp_engine, supported_languages=["en"])
         self.anonymizer = AnonymizerEngine()
 
-        # Custom Recognizer 1: 8-digit IEEE Member ID
         ieee_id_recognizer = PatternRecognizer(
             supported_entity="IEEE_MEMBER_ID",
             patterns=[
@@ -176,11 +199,10 @@ class PresidioTextVault:
                     regex=r"(?i)\bieee[\s#:\-]*(?:sm|m|gsm|id)?[\s#:\-]*\d{8}\b",
                     score=0.9,
                 ),
-                Pattern(name="ieee_id_8digit", regex=r"#?\b9\d{7}\b", score=0.65),
+                Pattern(name="ieee_id_8digit", regex=r"#?\b[1-9]\d{7}\b", score=0.65),
             ],
             context=["ieee", "member", "membership", "id", "sm", "gsm"],
         )
-        # Custom Recognizer 2: Indian +91 / 10-digit mobile numbers
         in_phone_recognizer = PatternRecognizer(
             supported_entity="PHONE_NUMBER",
             patterns=[
@@ -191,7 +213,6 @@ class PresidioTextVault:
                 )
             ],
         )
-        # Custom Recognizer 3: API secret tokens
         secret_recognizer = PatternRecognizer(
             supported_entity="API_SECRET_TOKEN",
             patterns=[
@@ -205,18 +226,84 @@ class PresidioTextVault:
         self.analyzer.registry.add_recognizer(in_phone_recognizer)
         self.analyzer.registry.add_recognizer(secret_recognizer)
 
+    @staticmethod
+    def _expand_allowlist(speaker_allowlist: Iterable[str]) -> list[str]:
+        expanded: list[str] = []
+        for item in speaker_allowlist:
+            s = item.strip()
+            if s:
+                expanded.append(s)
+                stripped = re.sub(
+                    r"^(?:Dr\.?|Prof\.?|Mr\.?|Ms\.?|Mrs\.?|Er\.?)\s+", "", s, flags=re.IGNORECASE
+                )
+                if stripped and stripped not in expanded:
+                    expanded.append(stripped)
+        return expanded
+
+    def _scrub_regex_fallback(self, text: str, expanded_allowlist: list[str]) -> tuple[str, dict[str, int]]:
+        counts: dict[str, int] = {}
+        allow_lower = {a.lower() for a in expanded_allowlist}
+
+        # Preserve http/https URLs (e.g. Zoom/Meet meeting IDs) from numeric phone/IEEE redaction
+        preserved_urls: list[str] = []
+
+        def _stash_url(m: re.Match[str]) -> str:
+            idx = len(preserved_urls)
+            preserved_urls.append(m.group(0))
+            return f"__URL_STASH_{idx}__"
+
+        def _bump(entity: str) -> None:
+            counts[entity] = counts.get(entity, 0) + 1
+
+        out = _RE_URL.sub(_stash_url, text)
+        out, n_sec = _RE_SECRET.subn("<SECRET_REDACTED>", out)
+        if n_sec:
+            counts["API_SECRET_TOKEN"] = n_sec
+
+        out, n_email = _RE_EMAIL.subn("<EMAIL_REDACTED>", out)
+        if n_email:
+            counts["EMAIL_ADDRESS"] = n_email
+
+        out, n_phone = _RE_PHONE.subn("<PHONE_REDACTED>", out)
+        if n_phone:
+            counts["PHONE_NUMBER"] = n_phone
+
+        def _repl_ieee(m: re.Match[str]) -> str:
+            _bump("IEEE_MEMBER_ID")
+            return "<IEEE_ID_REDACTED>"
+
+        out = _RE_IEEE_EXPLICIT.sub(_repl_ieee, out)
+        out = _RE_IEEE_8DIGIT.sub(_repl_ieee, out)
+
+        def _repl_sender(m: re.Match[str]) -> str:
+            name = m.group(2)
+            if any(a in name.lower() for a in allow_lower):
+                return m.group(0)
+            _bump("PERSON")
+            return f"{m.group(1)}<PERSON_REDACTED>{m.group(3)}"
+
+        out = _RE_CHAT_SENDER.sub(_repl_sender, out)
+
+        def _repl_honorific(m: re.Match[str]) -> str:
+            cand = m.group(0)
+            if any(a in cand.lower() for a in allow_lower):
+                return cand
+            _bump("PERSON")
+            return "<PERSON_REDACTED>"
+
+        out = _RE_HONORIFIC_NAME.sub(_repl_honorific, out)
+        for idx, url in enumerate(preserved_urls):
+            out = out.replace(f"__URL_STASH_{idx}__", url)
+        return out, counts
+
     def scrub(self, text: str, speaker_allowlist: Iterable[str] = ()) -> tuple[str, dict[str, int]]:
         if not text:
             return "", {}
 
-        expanded_allowlist: list[str] = []
-        for item in speaker_allowlist:
-            s = item.strip()
-            if s:
-                expanded_allowlist.append(s)
-                stripped = re.sub(r"^(?:Dr\.?|Prof\.?|Mr\.?|Ms\.?|Mrs\.?|Er\.?)\s+", "", s, flags=re.IGNORECASE)
-                if stripped and stripped not in expanded_allowlist:
-                    expanded_allowlist.append(stripped)
+        expanded_allowlist = self._expand_allowlist(speaker_allowlist)
+
+        if self.analyzer is None or self.anonymizer is None:
+            return self._scrub_regex_fallback(text, expanded_allowlist)
 
         results = self.analyzer.analyze(
             text=text,

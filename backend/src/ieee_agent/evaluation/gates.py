@@ -13,7 +13,9 @@ from ..schemas.artifacts import (
 )
 from ..schemas.evaluation import VerificationIssue, VerificationSeverity
 
-_PLACEHOLDER_EMAIL_RE = re.compile(r"(?i)(@example\.com|tbd@|unknown@|placeholder|none@)")
+_PLACEHOLDER_EMAIL_RE = re.compile(
+    r"(?i)(@example\.(com|org|net)|tbd@|unknown@|placeholder|none@)"
+)
 _PLACEHOLDER_BIO_RE = re.compile(r"(?i)^(tbd|n/a|na|unknown|distinguished speaker.*)$")
 
 
@@ -70,8 +72,8 @@ def run_tier1_completeness_and_abstention_gate(
                 )
             )
 
-        # Invariant 3: Block fabricated placeholders
-        if af.status != FieldStatus.HUMAN_VERIFIED and isinstance(af.value, str):
+        # Invariant 3: Block fabricated placeholders (also enforced on human edits!)
+        if isinstance(af.value, str):
             if "email" in af.field_path and _PLACEHOLDER_EMAIL_RE.search(af.value):
                 issues.append(
                     VerificationIssue(
@@ -116,6 +118,49 @@ def run_tier1_completeness_and_abstention_gate(
                     field_path=af.field_path,
                     severity=VerificationSeverity.SOURCE_CONFLICT,
                     message=f"Conflicting values across sources for '{af.field_path}'.",
+                )
+            )
+
+    # Invariant 6: Domain sanity checks on category, attendance, and date ordering
+    if draft.category_id.value is not None and not (1 <= int(draft.category_id.value) <= 6):
+        issues.append(
+            VerificationIssue(
+                gate_name="Gate1A_Completeness",
+                code="INVALID_CATEGORY_ID",
+                field_path="category_id",
+                severity=VerificationSeverity.MISSING_MANDATORY,
+                message=f"Category ID must be 1..6, got {draft.category_id.value}.",
+            )
+        )
+    if draft.ieee_members_attended.value is not None and int(draft.ieee_members_attended.value) < 0:
+        issues.append(
+            VerificationIssue(
+                gate_name="Gate1A_Completeness",
+                code="NEGATIVE_ATTENDANCE",
+                field_path="ieee_members_attended",
+                severity=VerificationSeverity.MISSING_MANDATORY,
+                message="IEEE member attendance cannot be negative.",
+            )
+        )
+    if draft.guests_attended.value is not None and int(draft.guests_attended.value) < 0:
+        issues.append(
+            VerificationIssue(
+                gate_name="Gate1A_Completeness",
+                code="NEGATIVE_ATTENDANCE",
+                field_path="guests_attended",
+                severity=VerificationSeverity.MISSING_MANDATORY,
+                message="Guest attendance cannot be negative.",
+            )
+        )
+    if draft.start_datetime_ist.value and draft.end_datetime_ist.value:
+        if str(draft.end_datetime_ist.value) < str(draft.start_datetime_ist.value):
+            issues.append(
+                VerificationIssue(
+                    gate_name="Gate1A_Completeness",
+                    code="INVALID_TIME_RANGE",
+                    field_path="end_datetime_ist",
+                    severity=VerificationSeverity.MISSING_MANDATORY,
+                    message="Event end time must be after start time.",
                 )
             )
 
@@ -175,6 +220,22 @@ def run_tier1_attendance_reconciliation_gate(
                 message=(
                     f"Draft ieee_members_attended={draft.ieee_members_attended.value} "
                     f"!= CSV count={csv_summary.ieee_member_count}."
+                ),
+            )
+        )
+    if (
+        draft.guests_attended.status != FieldStatus.HUMAN_VERIFIED
+        and draft.guests_attended.value != csv_summary.guest_count
+    ):
+        issues.append(
+            VerificationIssue(
+                gate_name="Gate1C_Consistency",
+                code="CSV_GUEST_MISMATCH",
+                field_path="guests_attended",
+                severity=VerificationSeverity.RETRYABLE_ERROR,
+                message=(
+                    f"Draft guests_attended={draft.guests_attended.value} "
+                    f"!= CSV guest count={csv_summary.guest_count}."
                 ),
             )
         )

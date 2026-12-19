@@ -59,7 +59,7 @@ async def evaluate_draft_semantics(
     formatting_score = 0.98
     critique = "All non-null fields are anchored to verified source spans; missing fields abstained cleanly."
 
-    if gateway and gateway.client is not None and budget and budget.calls_used < budget.max_llm_calls:
+    if gateway and gateway.is_configured and budget and budget.calls_used < budget.max_llm_calls:
         try:
             judge_res, _ = await gateway.extract_structured(
                 response_model=_LLMJudgeResponse,

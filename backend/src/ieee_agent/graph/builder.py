@@ -31,6 +31,21 @@ def _route_after_self_eval(state: IEEEAgentGraphState) -> str:
     return "human_review_extraction"
 
 
+def _route_after_compliance(state: IEEEAgentGraphState) -> str:
+    projected = state.get("projected_compliance") or {}
+    if projected.get("all_compliant") is True:
+        return "format_deliverables"
+    return "catchup_planner"
+
+
+def _route_after_planner(state: IEEEAgentGraphState) -> str:
+    proof = state.get("plan_simulation_proof") or {}
+    attempt = int(state.get("planner_attempt", 0) or 0)
+    if not proof.get("all_deficits_cleared") and attempt < 2:
+        return "catchup_planner"
+    return "format_deliverables"
+
+
 def build_ieee_agent_graph(checkpointer=None):
     builder = StateGraph(IEEEAgentGraphState)
 
@@ -56,8 +71,22 @@ def build_ieee_agent_graph(checkpointer=None):
             "human_review_extraction": "human_review_extraction",
         },
     )
-    builder.add_edge("compliance_engine", "catchup_planner")
-    builder.add_edge("catchup_planner", "format_deliverables")
+    builder.add_conditional_edges(
+        "compliance_engine",
+        _route_after_compliance,
+        {
+            "catchup_planner": "catchup_planner",
+            "format_deliverables": "format_deliverables",
+        },
+    )
+    builder.add_conditional_edges(
+        "catchup_planner",
+        _route_after_planner,
+        {
+            "catchup_planner": "catchup_planner",
+            "format_deliverables": "format_deliverables",
+        },
+    )
     builder.add_edge("format_deliverables", "human_signoff_final")
 
     return builder.compile(checkpointer=checkpointer)

@@ -1,11 +1,16 @@
 """Pure-Python deterministic IEEE MGA §3.4 / §9.7 Compliance Engine, 7 Rule Traps & simulate_plan()."""
 
-from datetime import date
+import re
+from datetime import date, timedelta
 
 from pydantic import BaseModel, Field
 
 from ..schemas.evaluation import PlanSimulationProof
 from .policy_packs import OUProfile
+
+_PII_LEAK_RE = re.compile(
+    r"([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|(?:\+91[\-\s]?)?[6-9]\d{4}[\-\s]?\d{5}|\b9\d{7}\b)"
+)
 
 
 class NormalizedVToolsEvent(BaseModel):
@@ -38,9 +43,17 @@ class RuleTrapAlert(BaseModel):
     event_id: str | None = None
 
 
+class RebateComponent(BaseModel):
+    label: str
+    amount_usd: float
+    color: str
+
+
 class ComplianceReport(BaseModel):
     mode: str
     unit_name: str
+    primary_spoid: str = ""
+    parent_sb_spoid: str | None = None
     reporting_year: int
     days_to_dec31: int
     urgency: str
@@ -53,6 +66,7 @@ class ComplianceReport(BaseModel):
     section_meetings_required: int = 5
     potential_rebate_usd: float = 0.0
     unlocked_rebate_usd: float = 0.0
+    rebate_breakdown: list[RebateComponent] = Field(default_factory=list)
     rebate_status: str = "AT_RISK"  # QUALIFIED | AT_RISK | INELIGIBLE
     deficits: dict[str, str] = Field(default_factory=dict)
     traps: list[RuleTrapAlert] = Field(default_factory=list)
@@ -82,13 +96,20 @@ def _category_name(cat_id: int) -> str:
     }.get(cat_id, "Other")
 
 
+def _default_today(reporting_year: int) -> date:
+    real_today = date.today()
+    if real_today.year == reporting_year:
+        return real_today
+    return date(reporting_year, 12, 19)
+
+
 def evaluate_compliance(
     profile: OUProfile,
     events: list[NormalizedVToolsEvent],
     reporting_year: int = 2026,
     today: date | None = None,
 ) -> ComplianceReport:
-    today = today or date(reporting_year, 12, 19)
+    today = today or _default_today(reporting_year)
     dec31 = date(reporting_year, 12, 31)
     days_left = max(0, (dec31 - today).days)
     urgency = "CRITICAL" if days_left <= 14 else ("ELEVATED" if days_left <= 45 else "NORMAL")
@@ -102,6 +123,7 @@ def evaluate_compliance(
     deficits: dict[str, str] = {}
 
     # Detect Trap 2 (Published on vTools, but attendance/report not submitted!)
+    # and Trap 5 (Public vTools PII leak in description/virtual-info)
     for ev in year_events:
         if ev.published and not ev.is_reported and ev.start_date <= today.isoformat():
             traps.append(
@@ -113,6 +135,16 @@ def evaluate_compliance(
                         f"'{ev.title}' ({ev.start_date}) is published on vTools, but report_submitted and "
                         "ieee-attending are null. Submit attendance to unlock credit."
                     ),
+                    event_id=ev.event_id,
+                )
+            )
+        if _PII_LEAK_RE.search(ev.description_html) or _PII_LEAK_RE.search(ev.virtual_info_html):
+            traps.append(
+                RuleTrapAlert(
+                    trap_code="TRAP_PUBLIC_VTOOLS_PII_LEAK",
+                    severity="WARNING",
+                    title=f"Public Listing #{ev.event_id} May Expose Contact PII",
+                    detail="Phone numbers, emails, or member IDs detected in public vTools description/virtual-info.",
                     event_id=ev.event_id,
                 )
             )
@@ -160,8 +192,23 @@ def evaluate_compliance(
 
         # Exact MGA §3.4 Rebate Formula
         base_allot = 100.0 if profile.sb_members >= 50 else 50.0
-        activity_rebate = (2.0 * profile.sb_members) + (1.0 * profile.sbc_members)
+        sb_member_rebate = 2.0 * profile.sb_members
+        sbc_member_rebate = 1.0 * profile.sbc_members
+        activity_rebate = sb_member_rebate + sbc_member_rebate
         potential_rebate = base_allot + activity_rebate
+        rebate_breakdown = [
+            RebateComponent(label=f"Base ${base_allot:.0f}", amount_usd=base_allot, color="#000000"),
+            RebateComponent(
+                label=f"SB ({profile.sb_members}×$2)",
+                amount_usd=sb_member_rebate,
+                color="#4da2ff",
+            ),
+            RebateComponent(
+                label=f"SBC ({profile.sbc_members}×$1)",
+                amount_usd=sbc_member_rebate,
+                color="#ffd731",
+            ),
+        ]
 
         sb_probation_safe = profile.sb_members >= 10 and len(sb_reported) >= 3
         if not sb_probation_safe:
@@ -176,7 +223,7 @@ def evaluate_compliance(
 
         if not profile.annual_plan_submitted:
             deficits["SB_ANNUAL_PLAN"] = (
-                "Student Branch Annual Plan (sbr.vtools.ieee.org) not yet submitted/signed by Counselor."
+                "Student Branch Annual Plan (sbr.vtools.ieee.org) not yet submitted/signed by Counselor (Feb 1 deadline)."
             )
 
         if not profile.officers_reported:
@@ -197,6 +244,8 @@ def evaluate_compliance(
         return ComplianceReport(
             mode=profile.mode,
             unit_name=profile.unit_name,
+            primary_spoid=profile.primary_spoid,
+            parent_sb_spoid=profile.parent_sb_spoid,
             reporting_year=reporting_year,
             days_to_dec31=days_left,
             urgency=urgency,
@@ -207,6 +256,7 @@ def evaluate_compliance(
             tech_meetings_required=2,
             potential_rebate_usd=potential_rebate,
             unlocked_rebate_usd=unlocked,
+            rebate_breakdown=rebate_breakdown,
             rebate_status="QUALIFIED" if unlocked >= potential_rebate else "AT_RISK",
             deficits=deficits,
             traps=traps,
@@ -230,6 +280,8 @@ def evaluate_compliance(
         return ComplianceReport(
             mode=profile.mode,
             unit_name=profile.unit_name,
+            primary_spoid=profile.primary_spoid,
+            parent_sb_spoid=None,
             reporting_year=reporting_year,
             days_to_dec31=days_left,
             urgency=urgency,
@@ -237,6 +289,9 @@ def evaluate_compliance(
             tech_meetings_required=2,
             potential_rebate_usd=potential_rebate,
             unlocked_rebate_usd=unlocked,
+            rebate_breakdown=[
+                RebateComponent(label="Chapter Rebate", amount_usd=200.0, color="#4da2ff"),
+            ],
             rebate_status="QUALIFIED" if unlocked > 0 else "AT_RISK",
             deficits=deficits,
             traps=traps,
@@ -244,25 +299,53 @@ def evaluate_compliance(
         )
 
     else:  # SECTION
-        sec_reported = [e for e in year_events if e.is_reported]
+        sec_reported = [
+            e for e in year_events
+            if e.is_reported and (e.involves_spoid(profile.primary_spoid) or e.primary_host_spoid != "")
+        ]
+        base_section_rebate = 5000.0
+        potential_rebate = base_section_rebate
         if len(sec_reported) < 5:
             deficits["SECTION_MEETINGS"] = (
-                f"Section has {len(sec_reported)}/5 reported events required for Section rebate."
+                f"Section ({profile.primary_spoid}) has {len(sec_reported)}/5 reported events required for Section rebate."
             )
         if not profile.nextgen_financial_submitted_date:
             deficits["NEXTGEN_FINANCIAL"] = (
                 "NextGen Financial report pending (<= Feb 20 for +10% early bonus; > Mar 15 incurs -10% penalty)."
             )
+        else:
+            try:
+                ng_date = date.fromisoformat(profile.nextgen_financial_submitted_date)
+                feb20 = date(reporting_year + 1, 2, 20)
+                mar15 = date(reporting_year + 1, 3, 15)
+                if ng_date <= feb20:
+                    potential_rebate = round(base_section_rebate * 1.10, 2)
+                elif ng_date > mar15:
+                    potential_rebate = round(base_section_rebate * 0.90, 2)
+            except ValueError:
+                deficits["NEXTGEN_FINANCIAL"] = "Invalid NextGen submission date format."
+
+        unlocked = potential_rebate if not deficits else 0.0
         return ComplianceReport(
             mode=profile.mode,
             unit_name=profile.unit_name,
+            primary_spoid=profile.primary_spoid,
+            parent_sb_spoid=None,
             reporting_year=reporting_year,
             days_to_dec31=days_left,
             urgency=urgency,
             section_meetings_reported=len(sec_reported),
             section_meetings_required=5,
-            potential_rebate_usd=5000.0,
-            unlocked_rebate_usd=5000.0 if not deficits else 0.0,
+            potential_rebate_usd=potential_rebate,
+            unlocked_rebate_usd=unlocked,
+            rebate_breakdown=[
+                RebateComponent(label="Section Base", amount_usd=base_section_rebate, color="#4da2ff"),
+                RebateComponent(
+                    label="NextGen +/-10%",
+                    amount_usd=max(0.0, potential_rebate - base_section_rebate),
+                    color="#55db9c",
+                ),
+            ],
             rebate_status="QUALIFIED" if not deficits else "AT_RISK",
             deficits=deficits,
             traps=traps,
@@ -279,7 +362,7 @@ def simulate_plan(
     min_spacing_days: int = 1,
 ) -> PlanSimulationProof:
     """Closed-loop mathematical proof that proposed catch-up events clear all deficits without collisions."""
-    today = today or date(reporting_year, 12, 19)
+    today = today or _default_today(reporting_year)
     dec31 = date(reporting_year, 12, 31)
 
     blackout_collisions: list[str] = []
@@ -288,7 +371,13 @@ def simulate_plan(
     sorted_dates: list[date] = []
 
     for idx, pev in enumerate(proposed_events):
-        pdate = date.fromisoformat(pev.proposed_date)
+        try:
+            pdate = date.fromisoformat(pev.proposed_date)
+        except ValueError:
+            deadline_violations.append(
+                f"Event #{idx+1} '{pev.title}' has invalid ISO date '{pev.proposed_date}'."
+            )
+            continue
         sorted_dates.append(pdate)
         if pdate > dec31 or pdate < today:
             deadline_violations.append(
@@ -331,8 +420,6 @@ def simulate_plan(
             )
         )
 
-    # Ignore non-event paperwork deficits when proving event-schedule sufficiency,
-    # while still reporting full projected compliance status.
     projected = evaluate_compliance(profile, sim_events, reporting_year=reporting_year, today=today)
     event_deficits = {
         k: v for k, v in projected.deficits.items()
@@ -355,9 +442,142 @@ def simulate_plan(
             profile.primary_spoid: {
                 "sb_activities": f"{projected.sb_activities_reported}/{projected.sb_activities_required}",
                 "tech_meetings": f"{projected.tech_meetings_reported}/{projected.tech_meetings_required}",
+                "section_meetings": f"{projected.section_meetings_reported}/{projected.section_meetings_required}",
                 "potential_rebate_usd": projected.potential_rebate_usd,
+                "unlocked_rebate_usd": projected.unlocked_rebate_usd,
                 "rebate_status": projected.rebate_status,
             }
         },
         residual_deficits=event_deficits,
     )
+
+
+def _find_valid_dates(
+    profile: OUProfile,
+    *,
+    reporting_year: int,
+    today: date,
+    min_prep_days: int = 3,
+    count: int = 2,
+) -> list[date]:
+    """Find non-blackout dates between today + min_prep_days and Dec 31."""
+    dec31 = date(reporting_year, 12, 31)
+    cursor = today + timedelta(days=min_prep_days)
+    blackouts = [(date.fromisoformat(s), date.fromisoformat(e)) for s, e, _ in profile.blackout_windows]
+    valid: list[date] = []
+    while cursor <= dec31 and len(valid) < count:
+        if not any(s <= cursor <= e for s, e in blackouts):
+            valid.append(cursor)
+            cursor += timedelta(days=1)
+        else:
+            cursor += timedelta(days=1)
+    return valid
+
+
+def generate_catchup_options(
+    profile: OUProfile,
+    existing_events: list[NormalizedVToolsEvent],
+    reporting_year: int = 2026,
+    today: date | None = None,
+) -> list[PlannedCatchUpEvent]:
+    """Generate dynamic OU-aware, blackout-safe catch-up event blueprints sized to clear deficits."""
+    today = today or _default_today(reporting_year)
+    baseline = evaluate_compliance(profile, existing_events, reporting_year=reporting_year, today=today)
+
+    if profile.mode == "SB_AND_SBC":
+        needed_sb = max(0, baseline.sb_activities_required - baseline.sb_activities_reported)
+        needed_tech = max(0, baseline.tech_meetings_required - baseline.tech_meetings_reported)
+        count_needed = max(2, needed_sb, needed_tech)
+    elif profile.mode == "SECTION_CHAPTER":
+        needed_tech = max(0, baseline.tech_meetings_required - baseline.tech_meetings_reported)
+        count_needed = max(2, needed_tech)
+    else:
+        needed_sec = max(0, baseline.section_meetings_required - baseline.section_meetings_reported)
+        count_needed = max(2, needed_sec)
+
+    valid_dates = _find_valid_dates(
+        profile, reporting_year=reporting_year, today=today, min_prep_days=3, count=count_needed
+    )
+    fallback_date = date(reporting_year, 12, 31).isoformat()
+    dates = [d.isoformat() for d in valid_dates] + [fallback_date] * max(0, count_needed - len(valid_dates))
+
+    cohosts_primary = (
+        [profile.parent_sb_spoid, "CH10014"]
+        if profile.mode == "SB_AND_SBC" and profile.parent_sb_spoid
+        else [profile.section_spoid]
+    )
+    cohosts_secondary = (
+        [profile.parent_sb_spoid]
+        if profile.mode == "SB_AND_SBC" and profile.parent_sb_spoid
+        else [profile.section_spoid]
+    )
+
+    if profile.mode == "SECTION":
+        templates = [
+            ("IEEE Kerala Section Joint Distinguished Lecture: Agentic AI Systems", 2, "virtual", "Section + Chapter + SB 3x Joint Credit"),
+            ("Section Chapter Chairs & Counselors Annual Compliance Clinic", 1, "virtual", "Section Professional + Officer Readiness"),
+            ("Kerala Section Student Congress: Open Source & Cloud Native", 2, "virtual", "Section Technical Outreach"),
+            ("Section Young Professionals & WIE Career Panel", 1, "virtual", "Section Professional Development"),
+            ("Kerala Section Year-End Humanitarian Tech Showcase", 5, "virtual", "Section SIGHT Activity"),
+        ]
+        return [
+            PlannedCatchUpEvent(
+                title=templates[i % len(templates)][0],
+                category_id=templates[i % len(templates)][1],
+                primary_host_spoid=profile.primary_spoid,
+                cohost_spoids=["CH10014", "SBC35681"],
+                proposed_date=dates[i],
+                estimated_prep_days=3,
+                delivery_mode=templates[i % len(templates)][2],
+                joint_efficiency_tag=templates[i % len(templates)][3],
+                rationale=f"Scheduled {dates[i]} (post-exam blackout) for Section credit.",
+            )
+            for i in range(count_needed)
+        ]
+
+    if profile.mode == "SECTION_CHAPTER":
+        return [
+            PlannedCatchUpEvent(
+                title="IEEE CS Kerala Chapter DVP Talk: Production Agentic AI",
+                category_id=2,
+                primary_host_spoid=profile.primary_spoid,
+                cohost_spoids=["SBC35681", profile.section_spoid],
+                proposed_date=dates[0],
+                estimated_prep_days=3,
+                delivery_mode="virtual",
+                joint_efficiency_tag="Chapter + SBC + Section 3x Credit",
+                rationale=f"Scheduled {dates[0]} (outside blackout windows) to satisfy Category 2 Technical minimum.",
+            ),
+            PlannedCatchUpEvent(
+                title="Kerala CS Industry Roundtable & Student Branch Bridge",
+                category_id=2,
+                primary_host_spoid=profile.primary_spoid,
+                cohost_spoids=[profile.section_spoid],
+                proposed_date=dates[1],
+                estimated_prep_days=4,
+                delivery_mode="hybrid",
+                joint_efficiency_tag="2x Chapter Technical + Membership Growth",
+                rationale=f"Scheduled {dates[1]} with hybrid reach across Kerala Student Branches.",
+            ),
+        ]
+
+    sb_templates = [
+        ("1-Hour Virtual IEEE CS DVP Talk: GenAI in Industry", 2, cohosts_primary, "virtual", "3x Joint-Event Efficiency: Clears SB + CS SBC + Section Credit"),
+        ("Campus Peer Hands-On Lab & IEEE Membership Drive", 2, cohosts_secondary, "hybrid", "2x Efficiency + Membership Growth"),
+        ("Joint SB Technical Clinic: Git, CI/CD & Cloud Security", 2, cohosts_primary, "virtual", "Joint Technical Sprint"),
+        ("Year-End ExCom Handover & Officer Readiness Sync", 4, cohosts_secondary, "virtual", "SB Governance & Annual Plan Sign-Off"),
+    ]
+    return [
+        PlannedCatchUpEvent(
+            title=sb_templates[i % len(sb_templates)][0],
+            category_id=sb_templates[i % len(sb_templates)][1],
+            primary_host_spoid=profile.primary_spoid,
+            cohost_spoids=sb_templates[i % len(sb_templates)][2],
+            proposed_date=dates[i],
+            estimated_prep_days=3,
+            delivery_mode=sb_templates[i % len(sb_templates)][3],
+            joint_efficiency_tag=sb_templates[i % len(sb_templates)][4],
+            rationale=f"Scheduled {dates[i]} (avoids exam blackout) with co-hosting credit.",
+        )
+        for i in range(count_needed)
+    ]

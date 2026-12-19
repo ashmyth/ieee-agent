@@ -44,6 +44,7 @@ class HumanReviewRequest(BaseModel):
     compliance_delta: dict[str, Any] = Field(default_factory=dict)
     human_edits_diff: list[FieldEditDiff] = Field(default_factory=list)
     canonical_payload_sha256: str | None = None
+    state_token: str | None = None
 
 
 class ExtractionReviewDecision(BaseModel):

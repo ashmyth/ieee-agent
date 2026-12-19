@@ -1,12 +1,37 @@
-"""LiteLLM Multi-Provider Router (Gemini 2.5 Flash -> Groq Llama-4-Scout) + Execution Budget."""
+"""Multi-Provider LLM Router (Groq / Gemini / OpenCode CLI) + Execution Budget."""
 
-import os
 from dataclasses import dataclass, field
-from typing import Any
 
-from litellm import Router, completion_cost
+from openai import AsyncOpenAI
 
 from ..config import Settings
+from .opencode_client import is_opencode_available
+
+PRIMARY_MODEL = "qwen/qwen3.8-27b"
+FALLBACK_MODEL = "openai/gpt-oss-120b"
+GEMINI_MODEL = "gemini-2.5-flash"
+OPENCODE_DEFAULT_MODEL = "opencode-go/gemini-4-argon"
+
+_GROQ_OPENAI_BASE_URL = "https://api.groq.com/openai/v1"
+_GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+# Approximate USD per 1M tokens for transparent run cost estimation
+_PRICING_PER_1M: dict[str, tuple[float, float]] = {
+    PRIMARY_MODEL: (0.80, 4.00),
+    FALLBACK_MODEL: (0.33, 0.71),
+    GEMINI_MODEL: (0.15, 0.60),
+    OPENCODE_DEFAULT_MODEL: (0.0, 0.0),
+    "opencode-go/deepseek-v4.1-flash": (0.0, 0.0),
+}
+
+
+@dataclass
+class ProviderTarget:
+    name: str
+    model: str
+    client: AsyncOpenAI | None = None
+    is_fallback: bool = False
+    supports_vision: bool = True
 
 
 @dataclass
@@ -27,67 +52,129 @@ class AgentExecutionBudget:
         if self.input_tokens_used >= self.max_input_tokens:
             raise RuntimeError(f"Token budget exhausted: max_input_tokens={self.max_input_tokens}")
 
-    def record(self, model: str, in_tok: int, out_tok: int, cost_usd: float) -> None:
+    def record(
+        self,
+        model: str,
+        in_tok: int,
+        out_tok: int,
+        cost_usd: float,
+        *,
+        is_fallback: bool = False,
+    ) -> None:
         self.calls_used += 1
         self.input_tokens_used += in_tok
         self.output_tokens_used += out_tok
-        self.total_cost_usd += cost_usd
+        self.total_cost_usd = round(self.total_cost_usd + cost_usd, 6)
         self.models_used.append(model)
-        if "groq" in model.lower():
+        if is_fallback:
             self.fallback_triggered = True
 
 
-def build_litellm_router(settings: Settings) -> Router | None:
-    """Build LiteLLM Router with Gemini primary -> Groq vision fallback, or None if offline."""
-    gemini_key = settings.gemini_api_key.get_secret_value().strip()
+def get_configured_model_labels(settings: Settings) -> tuple[str, str, str]:
+    """Return (primary_model, fallback_model, default_active_model) matching configured providers."""
     groq_key = settings.groq_api_key.get_secret_value().strip()
+    gemini_key = settings.gemini_api_key.get_secret_value().strip()
+    opencode_ready = is_opencode_available(settings)
 
-    if not gemini_key and not groq_key:
-        return None
-
-    model_list: list[dict[str, Any]] = []
-    if gemini_key:
-        os.environ["GEMINI_API_KEY"] = gemini_key
-        model_list.append(
-            {
-                "model_name": "ieee-primary",
-                "litellm_params": {
-                    "model": "gemini/gemini-2.5-flash",
-                    "api_key": gemini_key,
-                    "timeout": settings.llm_wall_timeout_sec,
-                },
-            }
-        )
+    if settings.prefer_opencode and opencode_ready:
+        fallback = PRIMARY_MODEL if groq_key else (GEMINI_MODEL if gemini_key else settings.opencode_fallback_model)
+        return settings.opencode_model, fallback, settings.opencode_model
     if groq_key:
-        os.environ["GROQ_API_KEY"] = groq_key
-        model_list.append(
-            {
-                "model_name": "ieee-fallback" if gemini_key else "ieee-primary",
-                "litellm_params": {
-                    "model": "groq/openai/gpt-oss-120b",
-                    "api_key": groq_key,
-                    "timeout": settings.llm_wall_timeout_sec,
-                },
-            }
+        fallback = GEMINI_MODEL if gemini_key else (settings.opencode_model if opencode_ready else FALLBACK_MODEL)
+        return PRIMARY_MODEL, fallback, PRIMARY_MODEL
+    if gemini_key:
+        fallback = settings.opencode_model if opencode_ready else FALLBACK_MODEL
+        return GEMINI_MODEL, fallback, GEMINI_MODEL
+    if opencode_ready:
+        return settings.opencode_model, settings.opencode_fallback_model, settings.opencode_model
+    return PRIMARY_MODEL, FALLBACK_MODEL, "deterministic-local-parser"
+
+
+def build_provider_targets(settings: Settings) -> list[ProviderTarget]:
+    """Build ordered LLM targets across Groq, Gemini, and OpenCode CLI."""
+    groq_key = settings.groq_api_key.get_secret_value().strip()
+    gemini_key = settings.gemini_api_key.get_secret_value().strip()
+    opencode_ready = is_opencode_available(settings)
+
+    api_targets: list[ProviderTarget] = []
+    if groq_key:
+        api_targets.append(
+            ProviderTarget(
+                name="groq",
+                model=PRIMARY_MODEL,
+                client=AsyncOpenAI(
+                    api_key=groq_key,
+                    base_url=_GROQ_OPENAI_BASE_URL,
+                    timeout=settings.llm_wall_timeout_sec,
+                    max_retries=1,
+                ),
+                is_fallback=False,
+                supports_vision=True,
+            )
+        )
+        api_targets.append(
+            ProviderTarget(
+                name="groq",
+                model=FALLBACK_MODEL,
+                client=AsyncOpenAI(
+                    api_key=groq_key,
+                    base_url=_GROQ_OPENAI_BASE_URL,
+                    timeout=settings.llm_wall_timeout_sec,
+                    max_retries=1,
+                ),
+                is_fallback=True,
+                supports_vision=False,
+            )
+        )
+    if gemini_key:
+        api_targets.append(
+            ProviderTarget(
+                name="gemini",
+                model=GEMINI_MODEL,
+                client=AsyncOpenAI(
+                    api_key=gemini_key,
+                    base_url=_GEMINI_OPENAI_BASE_URL,
+                    timeout=settings.llm_wall_timeout_sec,
+                    max_retries=1,
+                ),
+                is_fallback=bool(groq_key),
+                supports_vision=True,
+            )
         )
 
-    fallbacks = [{"ieee-primary": ["ieee-fallback"]}] if (gemini_key and groq_key) else []
-    return Router(
-        model_list=model_list,
-        fallbacks=fallbacks,
-        num_retries=2,
-        allowed_fails=2,
-        cooldown_time=30,
-    )
+    opencode_targets: list[ProviderTarget] = []
+    if opencode_ready:
+        opencode_targets.append(
+            ProviderTarget(
+                name="opencode",
+                model=settings.opencode_model,
+                client=None,
+                is_fallback=bool(api_targets) and not settings.prefer_opencode,
+                supports_vision=True,
+            )
+        )
+        if settings.opencode_fallback_model and settings.opencode_fallback_model != settings.opencode_model:
+            opencode_targets.append(
+                ProviderTarget(
+                    name="opencode",
+                    model=settings.opencode_fallback_model,
+                    client=None,
+                    is_fallback=True,
+                    supports_vision=False,
+                )
+            )
+
+    if settings.prefer_opencode and opencode_targets:
+        ordered = opencode_targets + api_targets
+    else:
+        ordered = api_targets + opencode_targets
+
+    for idx, tgt in enumerate(ordered):
+        if idx > 0 and settings.prefer_opencode:
+            tgt.is_fallback = True
+    return ordered
 
 
-def extract_cost(raw_completion: Any) -> tuple[str, int, int, float]:
-    model = getattr(raw_completion, "model", "unknown") or "unknown"
-    usage = getattr(raw_completion, "usage", None)
-    in_tok = int(getattr(usage, "prompt_tokens", 0) or 0)
-    out_tok = int(getattr(usage, "completion_tokens", 0) or 0)
-    try:
-        cost = float(completion_cost(completion_response=raw_completion))
-    except Exception:
-        cost = 0.0
-    return model, in_tok, out_tok, cost
+def estimate_cost(model: str, in_tok: int, out_tok: int) -> float:
+    in_rate, out_rate = _PRICING_PER_1M.get(model, (0.33, 0.71))
+    return round(((in_tok * in_rate) + (out_tok * out_rate)) / 1_000_000.0, 6)

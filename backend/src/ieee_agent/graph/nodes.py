@@ -1,7 +1,8 @@
 """LangGraph nodes with CaMeL privilege separation, VReAct self-eval, and idempotent HITL interrupts."""
 
 import hashlib
-from datetime import UTC, datetime
+import re
+from datetime import UTC, date, datetime
 from typing import Any
 
 from langgraph.types import Command, interrupt
@@ -14,9 +15,10 @@ from ..domain.exporters import (
 )
 from ..domain.policy_packs import DEFAULT_OU_PRESETS
 from ..domain.rules_engine import (
+    ComplianceReport,
     NormalizedVToolsEvent,
-    PlannedCatchUpEvent,
     evaluate_compliance,
+    generate_catchup_options,
     simulate_plan,
 )
 from ..domain.vtools_client import VToolsSyncService
@@ -28,7 +30,7 @@ from ..evaluation.gates import (
 )
 from ..evaluation.judge import evaluate_draft_semantics
 from ..gateway.router import AgentExecutionBudget
-from ..gateway.structured import StructuredGateway, deterministic_demo_extract
+from ..gateway.structured import StructuredGateway, extract_from_local_artifacts
 from ..schemas.artifacts import (
     AttendanceSummary,
     AttributedField,
@@ -40,6 +42,7 @@ from ..schemas.artifacts import (
     SpeakerDraft,
     VToolsEventReportDraft,
 )
+from ..schemas.evaluation import PlanSimulationProof, VerificationSeverity
 from ..schemas.hitl import (
     ExtractionReviewDecision,
     FieldEditDiff,
@@ -55,6 +58,20 @@ from ..security.privacy_pipeline import (
 )
 from .state import IEEEAgentGraphState
 
+_SPEAKER_HINT_RE = re.compile(
+    r"(?:speaker|session\s+by|talk\s+by|presented\s+by|by)\s*:?\s*((?:(?:Dr|Prof|Mr|Ms|Mrs|Er)\.?\s+)?[A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z.]+){0,3})",
+    re.IGNORECASE,
+)
+
+
+def _extract_speaker_allowlist(raw_text: str) -> list[str]:
+    names: list[str] = []
+    for m in _SPEAKER_HINT_RE.finditer(raw_text or ""):
+        cand = m.group(1).strip()
+        if cand and cand not in names:
+            names.append(cand)
+    return names
+
 
 def _af(
     path: str,
@@ -64,7 +81,7 @@ def _af(
     locator: str,
     required: bool = True,
 ) -> AttributedField:
-    if val is None or val == "":
+    if val is None or val == "" or (isinstance(val, list) and len(val) == 0):
         return AttributedField(
             field_path=path,
             value=None,
@@ -84,14 +101,27 @@ def _af(
     )
 
 
+def _budget_from_state(state: IEEEAgentGraphState, settings) -> AgentExecutionBudget:
+    return AgentExecutionBudget(
+        max_llm_calls=settings.max_llm_calls_per_run,
+        max_input_tokens=settings.max_input_tokens_per_run,
+        max_output_tokens=settings.max_output_tokens_per_run,
+        calls_used=int(state.get("llm_calls_used", 0) or 0),
+        input_tokens_used=int(state.get("llm_input_tokens_used", 0) or 0),
+        output_tokens_used=int(state.get("llm_output_tokens_used", 0) or 0),
+        total_cost_usd=float(state.get("llm_cost_usd", 0.0) or 0.0),
+        fallback_triggered=bool(state.get("llm_fallback_triggered", False)),
+    )
+
+
 async def intake_guard_node(state: IEEEAgentGraphState) -> dict[str, Any]:
-    """Node 1: Zero-PII CSV local aggregation, EXIF GPS strip, Presidio scrubbing & injection scan."""
+    """Node 1: Zero-PII CSV local aggregation, EXIF GPS strip, Presidio/regex scrubbing & injection scan."""
     settings = get_settings()
-    sanitized_poster = None
+    sanitized_poster = state.get("sanitized_poster_bytes")
     if state.get("poster_bytes"):
         sanitized_poster = sanitize_uploaded_image(state["poster_bytes"], max_bytes=settings.max_image_bytes)
 
-    csv_summary_dict = None
+    csv_summary_dict = state.get("csv_summary")
     if state.get("csv_bytes"):
         summary = process_attendance_csv_locally(state["csv_bytes"], max_bytes=settings.max_csv_bytes)
         csv_summary_dict = summary.model_dump()
@@ -99,11 +129,19 @@ async def intake_guard_node(state: IEEEAgentGraphState) -> dict[str, Any]:
     raw_chat = state.get("whatsapp_text") or ""
     guard = PromptInjectionGuard()
     scan = guard.scan(raw_chat)
+    safe_lines: list[str] = []
+    if scan.quarantined:
+        for ln in raw_chat.splitlines():
+            line_scan = guard.scan(ln)
+            if not line_scan.quarantined:
+                safe_lines.append(line_scan.clean_text)
+        text_to_scrub = "\n".join(safe_lines)
+    else:
+        text_to_scrub = scan.clean_text
+
     vault = PresidioTextVault()
-    scrubbed_chat, pii_counts = vault.scrub(
-        "" if scan.quarantined else scan.clean_text,
-        speaker_allowlist=["Dr. Arjun Menon"],
-    )
+    speaker_allowlist = _extract_speaker_allowlist(text_to_scrub)
+    scrubbed_chat, pii_counts = vault.scrub(text_to_scrub, speaker_allowlist=speaker_allowlist)
 
     return {
         "sanitized_poster_bytes": sanitized_poster,
@@ -138,36 +176,57 @@ async def vtools_sync_node(state: IEEEAgentGraphState) -> dict[str, Any]:
 async def extract_artifacts_node(state: IEEEAgentGraphState) -> dict[str, Any]:
     """Node 3: CaMeL quarantined extractor (tools=[], metric-free) assembling AttributedField draft."""
     settings = get_settings()
+    preset = state.get("ou_preset", "mec_sb_cs")
+    profile = DEFAULT_OU_PRESETS.get(preset, DEFAULT_OU_PRESETS["mec_sb_cs"])
     scrubbed_chat = state.get("scrubbed_whatsapp_text", "")
     poster_bytes = state.get("sanitized_poster_bytes")
     csv_sum = AttendanceSummary.model_validate(state["csv_summary"]) if state.get("csv_summary") else None
 
     gateway = StructuredGateway(settings)
-    budget = AgentExecutionBudget(
-        max_llm_calls=settings.max_llm_calls_per_run,
-        max_input_tokens=settings.max_input_tokens_per_run,
-        max_output_tokens=settings.max_output_tokens_per_run,
-    )
-    telemetry: dict[str, Any] = {"model": "deterministic-offline-fallback", "cost_usd": 0.0, "fallback_triggered": False}
+    budget = _budget_from_state(state, settings)
 
-    if gateway.client is not None:
-        try:
-            prompt_text = spotlight_untrusted(scrubbed_chat or "No WhatsApp notes provided.", "whatsapp_notes")
-            extracted, meta = await gateway.extract_structured(
-                response_model=ExtractedNarrativeDraft,
-                system_prompt=(
-                    "Extract IEEE event details strictly from the provided poster and untrusted notes. "
-                    "NEVER invent missing speaker emails or bios—leave them null if absent."
-                ),
-                user_text=prompt_text,
-                image_bytes=poster_bytes,
-                budget=budget,
-            )
-            telemetry = meta
-        except Exception:
-            extracted = deterministic_demo_extract(scrubbed_chat, has_poster=poster_bytes is not None)
+    if gateway.is_configured:
+        prompt_text = spotlight_untrusted(
+            scrubbed_chat or "No WhatsApp/ExCom notes provided; inspect attached poster if present.",
+            "whatsapp_notes",
+        )
+        extracted, meta = await gateway.extract_structured(
+            response_model=ExtractedNarrativeDraft,
+            system_prompt=(
+                "Extract IEEE event details strictly from the provided poster image and untrusted notes. "
+                "Populate poster_ocr_text with verbatim key text from the poster if an image is provided. "
+                "NEVER invent missing speaker emails or bios—leave them null if absent."
+            ),
+            user_text=prompt_text,
+            image_bytes=poster_bytes,
+            budget=budget,
+        )
+        telemetry = {
+            **meta,
+            "calls_used": budget.calls_used,
+            "total_input_tokens": budget.input_tokens_used,
+            "total_output_tokens": budget.output_tokens_used,
+            "total_cost_usd": budget.total_cost_usd,
+        }
     else:
-        extracted = deterministic_demo_extract(scrubbed_chat, has_poster=poster_bytes is not None)
+        extracted = extract_from_local_artifacts(
+            scrubbed_chat,
+            csv_sum,
+            profile,
+            has_poster=poster_bytes is not None,
+        )
+        telemetry = {
+            "model": "deterministic-local-parser (no LLM key configured)",
+            "provider": "local",
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cost_usd": 0.0,
+            "calls_used": 0,
+            "total_input_tokens": 0,
+            "total_output_tokens": 0,
+            "total_cost_usd": 0.0,
+            "fallback_triggered": False,
+        }
 
     src = SourceType.POSTER if poster_bytes else SourceType.WHATSAPP
     loc = "poster_ocr" if poster_bytes else "whatsapp_notes"
@@ -200,7 +259,7 @@ async def extract_artifacts_node(state: IEEEAgentGraphState) -> dict[str, Any]:
             ],
         )
     else:
-        ieee_field = _af("ieee_members_attended", csv_ieee, SourceType.CSV, f"{csv_ieee} IEEE members", "csv_rows")
+        ieee_field = _af("ieee_members_attended", csv_ieee if csv_sum else None, SourceType.CSV, f"{csv_ieee} IEEE members" if csv_sum else None, "csv_rows")
 
     speakers: list[SpeakerDraft] = []
     if extracted.speaker_name:
@@ -214,22 +273,23 @@ async def extract_artifacts_node(state: IEEEAgentGraphState) -> dict[str, Any]:
             )
         )
 
+    is_virtual = (extracted.delivery_mode or "").lower() == "virtual"
     draft = VToolsEventReportDraft(
         title=_af("title", extracted.title, src, extracted.title_quote, loc),
-        category_id=_af("category_id", extracted.category_id or 2, src, extracted.category_reason, loc),
+        category_id=_af("category_id", extracted.category_id or 2, SourceType.RULE_ENGINE, extracted.category_reason, loc),
         subcategory_id=_af("subcategory_id", None, src, None, loc, required=False),
-        primary_host_spoid=_af("primary_host_spoid", extracted.primary_host_spoid or "SBC35681", src, extracted.primary_host_spoid, loc),
-        cohost_spoids=_af("cohost_spoids", extracted.cohost_spoids, SourceType.WHATSAPP, ", ".join(extracted.cohost_spoids), "whatsapp_notes", required=False),
+        primary_host_spoid=_af("primary_host_spoid", extracted.primary_host_spoid or profile.primary_spoid, SourceType.RULE_ENGINE, extracted.primary_host_spoid or profile.primary_spoid, loc),
+        cohost_spoids=_af("cohost_spoids", extracted.cohost_spoids, SourceType.WHATSAPP, ", ".join(extracted.cohost_spoids) if extracted.cohost_spoids else None, "whatsapp_notes", required=False),
         start_datetime_ist=_af("start_datetime_ist", extracted.start_datetime_ist, src, extracted.date_quote, loc),
         end_datetime_ist=_af("end_datetime_ist", extracted.end_datetime_ist, src, extracted.date_quote, loc),
-        delivery_mode=_af("delivery_mode", extracted.delivery_mode or "physical", src, extracted.venue_name_or_url, loc),
+        delivery_mode=_af("delivery_mode", extracted.delivery_mode or "physical", SourceType.RULE_ENGINE, extracted.venue_name_or_url or extracted.delivery_mode, loc),
         venue_name_or_url=_af("venue_name_or_url", extracted.venue_name_or_url, src, extracted.venue_name_or_url, loc),
-        city=_af("city", extracted.city or "Kochi", src, extracted.city or "Kochi", loc, required=False),
-        description=_af("description", extracted.description_summary, src, extracted.description_summary, loc),
-        tags=_af("tags", extracted.tags, src, ", ".join(extracted.tags), loc, required=False),
-        contact_email=_af("contact_email", extracted.contact_email or "cs.chair@mec-ieee.example.org", SourceType.RULE_ENGINE, "Preset OU contact", "ou_profile"),
+        city=_af("city", None if is_virtual else (extracted.city or profile.default_city), SourceType.RULE_ENGINE, extracted.city or profile.default_city, loc, required=False),
+        description=_af("description", extracted.description_summary, SourceType.RULE_ENGINE, extracted.description_summary, loc),
+        tags=_af("tags", extracted.tags, SourceType.WHATSAPP, ", ".join(extracted.tags) if extracted.tags else None, "whatsapp_notes", required=False),
+        contact_email=_af("contact_email", extracted.contact_email or profile.default_contact_email, SourceType.RULE_ENGINE, "Preset OU contact", "ou_profile"),
         ieee_members_attended=ieee_field,
-        guests_attended=_af("guests_attended", csv_guests, SourceType.CSV, f"{csv_guests} checked-in guests", "csv_rows"),
+        guests_attended=_af("guests_attended", csv_guests if csv_sum else None, SourceType.CSV, f"{csv_guests} checked-in guests" if csv_sum else None, "csv_rows"),
         speakers=speakers,
     )
 
@@ -239,9 +299,15 @@ async def extract_artifacts_node(state: IEEEAgentGraphState) -> dict[str, Any]:
 
     return {
         "event_draft": draft.model_dump(),
+        "poster_ocr_text": extracted.poster_ocr_text or "",
         "extraction_attempt": state.get("extraction_attempt", 0) + 1,
         "draft_hash_history": history,
         "llm_telemetry": telemetry,
+        "llm_calls_used": budget.calls_used,
+        "llm_input_tokens_used": budget.input_tokens_used,
+        "llm_output_tokens_used": budget.output_tokens_used,
+        "llm_cost_usd": budget.total_cost_usd,
+        "llm_fallback_triggered": budget.fallback_triggered,
         "workflow_status": "EXTRACTED",
     }
 
@@ -252,19 +318,38 @@ async def self_eval_extraction_node(state: IEEEAgentGraphState) -> dict[str, Any
     draft = VToolsEventReportDraft.model_validate(state["event_draft"])
     csv_sum = AttendanceSummary.model_validate(state["csv_summary"]) if state.get("csv_summary") else None
     scrubbed_chat = state.get("scrubbed_whatsapp_text", "")
+    poster_ocr_text = state.get("poster_ocr_text", "")
 
     issues = []
     issues.extend(run_tier1_completeness_and_abstention_gate(draft))
-    issues.extend(run_tier1_evidence_anchor_gate(draft, scrubbed_chat, poster_text_hint=draft.title.value or ""))
+    issues.extend(run_tier1_evidence_anchor_gate(draft, scrubbed_chat, poster_text_hint=poster_ocr_text))
     issues.extend(run_tier1_attendance_reconciliation_gate(draft, csv_sum))
 
     gateway = StructuredGateway(settings)
-    verdict = await evaluate_draft_semantics(draft=draft, tier1_issues=issues, gateway=gateway)
+    budget = _budget_from_state(state, settings)
+    verdict = await evaluate_draft_semantics(draft=draft, tier1_issues=issues, gateway=gateway, budget=budget)
     outreach = build_missing_field_outreach(draft, issues)
+
+    telemetry = dict(state.get("llm_telemetry") or {})
+    telemetry.update(
+        {
+            "calls_used": budget.calls_used,
+            "total_input_tokens": budget.input_tokens_used,
+            "total_output_tokens": budget.output_tokens_used,
+            "total_cost_usd": budget.total_cost_usd,
+            "fallback_triggered": budget.fallback_triggered,
+        }
+    )
 
     return {
         "self_eval_verdict": verdict.model_dump(),
         "outreach_drafts": [o.model_dump() for o in outreach],
+        "llm_telemetry": telemetry,
+        "llm_calls_used": budget.calls_used,
+        "llm_input_tokens_used": budget.input_tokens_used,
+        "llm_output_tokens_used": budget.output_tokens_used,
+        "llm_cost_usd": budget.total_cost_usd,
+        "llm_fallback_triggered": budget.fallback_triggered,
         "workflow_status": "SELF_EVALUATED",
     }
 
@@ -300,17 +385,60 @@ def _apply_human_overrides(
             }
         )
 
-    for path, new_val in {**decision.conflict_resolutions, **decision.field_overrides}.items():
+    def _ensure_speaker() -> SpeakerDraft:
+        if not draft.speakers:
+            draft.speakers.append(
+                SpeakerDraft(
+                    full_name=_af("speakers[0].full_name", None, SourceType.HUMAN_INPUT, None, "officer_override"),
+                    organization=_af("speakers[0].organization", None, SourceType.HUMAN_INPUT, None, "officer_override"),
+                    email=_af("speakers[0].email", None, SourceType.HUMAN_INPUT, None, "officer_override"),
+                    biography=_af("speakers[0].biography", None, SourceType.HUMAN_INPUT, None, "officer_override"),
+                    topic=_af("speakers[0].topic", draft.title.value, SourceType.HUMAN_INPUT, draft.title.value, "officer_override", required=False),
+                )
+            )
+        return draft.speakers[0]
+
+    merged = {**decision.conflict_resolutions, **decision.field_overrides}
+    for path, new_val in merged.items():
         if path == "ieee_members_attended":
             draft.ieee_members_attended = _update_af(draft.ieee_members_attended, int(new_val), "Officer resolved/edited")
         elif path == "guests_attended":
             draft.guests_attended = _update_af(draft.guests_attended, int(new_val), "Officer resolved/edited")
-        elif path == "speakers[0].email" and draft.speakers:
-            draft.speakers[0].email = _update_af(draft.speakers[0].email, str(new_val), "Speaker email supplied")
-        elif path == "speakers[0].biography" and draft.speakers:
-            draft.speakers[0].biography = _update_af(draft.speakers[0].biography, str(new_val), "Speaker bio supplied")
-        elif path == "title":
-            draft.title = _update_af(draft.title, str(new_val), "Title edited")
+        elif path == "category_id":
+            draft.category_id = _update_af(draft.category_id, int(new_val), "Category edited")
+        elif path == "cohost_spoids":
+            val_list = (
+                [s.strip() for s in str(new_val).split(",") if s.strip()]
+                if isinstance(new_val, str)
+                else list(new_val or [])
+            )
+            draft.cohost_spoids = _update_af(draft.cohost_spoids, val_list, "Co-hosts edited")
+        elif path == "speakers[0].email":
+            sp = _ensure_speaker()
+            sp.email = _update_af(sp.email, str(new_val).strip(), "Speaker email supplied")
+        elif path == "speakers[0].biography":
+            sp = _ensure_speaker()
+            sp.biography = _update_af(sp.biography, str(new_val).strip(), "Speaker bio supplied")
+        elif path == "speakers[0].full_name":
+            sp = _ensure_speaker()
+            sp.full_name = _update_af(sp.full_name, str(new_val).strip(), "Speaker name edited")
+        elif path == "speakers[0].organization":
+            sp = _ensure_speaker()
+            sp.organization = _update_af(sp.organization, str(new_val).strip(), "Speaker org edited")
+        elif path in {
+            "title",
+            "primary_host_spoid",
+            "start_datetime_ist",
+            "end_datetime_ist",
+            "delivery_mode",
+            "venue_name_or_url",
+            "city",
+            "description",
+            "contact_email",
+        }:
+            current_af = getattr(draft, path)
+            cleaned = str(new_val).strip()
+            setattr(draft, path, _update_af(current_af, cleaned if cleaned else None, f"{path} edited"))
 
     return draft, diffs
 
@@ -319,34 +447,55 @@ async def human_review_extraction_node(state: IEEEAgentGraphState) -> Command:
     """Node 5: Idempotent HITL Checkpoint 1 (Provenance, Conflicts & Missing Speaker Outreach)."""
     draft = VToolsEventReportDraft.model_validate(state["event_draft"])
     verdict = state.get("self_eval_verdict") or {}
+    issues = list(verdict.get("issues", []))
+    diffs = list(state.get("human_edits_diff", []))
 
-    req = HumanReviewRequest(
-        checkpoint="CHECKPOINT_1_EXTRACTION",
-        thread_id=state["thread_id"],
-        summary="Verify extracted IEEE event fields, resolve conflicts, and supply any missing speaker info.",
-        event_draft=draft,
-        issues=verdict.get("issues", []),
-        outreach_drafts=state.get("outreach_drafts", []),
-        raw_evidence_preview={
-            "whatsapp_scrubbed": state.get("scrubbed_whatsapp_text", ""),
-            "csv_summary": state.get("csv_summary"),
-        },
-    )
-
-    raw_decision = interrupt(req.model_dump(mode="json"))
-    decision = ExtractionReviewDecision.model_validate(raw_decision)
-
-    if decision.action == "REINGEST_WITH_SUPPLEMENT" and decision.supplement_text:
-        combined = f"{state.get('whatsapp_text', '')}\n[Supplement]: {decision.supplement_text}"
-        return Command(
-            update={"whatsapp_text": combined, "extraction_attempt": 0},
-            goto="intake_guard",
+    while True:
+        req = HumanReviewRequest(
+            checkpoint="CHECKPOINT_1_EXTRACTION",
+            thread_id=state["thread_id"],
+            summary="Verify extracted IEEE event fields, resolve conflicts, and supply any missing speaker info.",
+            event_draft=draft,
+            issues=issues,
+            outreach_drafts=state.get("outreach_drafts", []),
+            raw_evidence_preview={
+                "whatsapp_scrubbed": state.get("scrubbed_whatsapp_text", ""),
+                "csv_summary": state.get("csv_summary"),
+                "poster_ocr_text": state.get("poster_ocr_text", ""),
+                "has_poster": bool(state.get("sanitized_poster_bytes")),
+            },
         )
 
-    updated_draft, diffs = _apply_human_overrides(draft, decision, state.get("human_edits_diff", []))
+        raw_decision = interrupt(req.model_dump(mode="json"))
+        decision = ExtractionReviewDecision.model_validate(raw_decision)
+
+        if decision.action == "PARK_AWAITING_SPEAKER":
+            return Command(
+                update={"event_draft": draft.model_dump(), "workflow_status": "PARKED_AWAITING_SPEAKER"},
+                goto="__end__",
+            )
+
+        if decision.action == "REINGEST_WITH_SUPPLEMENT" and decision.supplement_text:
+            combined = f"{state.get('whatsapp_text', '')}\n[Supplement]: {decision.supplement_text}"
+            return Command(
+                update={"whatsapp_text": combined, "extraction_attempt": 0},
+                goto="intake_guard",
+            )
+
+        draft, diffs = _apply_human_overrides(draft, decision, diffs)
+        post_issues = run_tier1_completeness_and_abstention_gate(draft)
+        blocking = [
+            i for i in post_issues
+            if i.severity == VerificationSeverity.RETRYABLE_ERROR
+            or i.code in {"INVALID_CATEGORY_ID", "NEGATIVE_ATTENDANCE", "INVALID_TIME_RANGE"}
+        ]
+        if not blocking:
+            break
+        issues = [i.model_dump(mode="json") for i in post_issues]
+
     return Command(
         update={
-            "event_draft": updated_draft.model_dump(),
+            "event_draft": draft.model_dump(),
             "human_edits_diff": diffs,
             "workflow_status": "EXTRACTION_HUMAN_VERIFIED",
         },
@@ -361,24 +510,28 @@ async def compliance_engine_node(state: IEEEAgentGraphState) -> dict[str, Any]:
     baseline_events = [NormalizedVToolsEvent.model_validate(e) for e in state.get("baseline_events", [])]
     draft = VToolsEventReportDraft.model_validate(state["event_draft"])
 
+    cat_id = int(draft.category_id.value or 2)
+    cat_names = {1: "Professional", 2: "Technical", 3: "Nontechnical", 4: "Administrative", 5: "Humanitarian", 6: "Pre-U STEM Program"}
+    fallback_date = date.today().isoformat()
     new_ev = NormalizedVToolsEvent(
-        event_id="draft-verified",
+        event_id=state.get("linked_event_id") or "draft-verified",
         title=draft.title.value or "Verified Event",
-        category_id=draft.category_id.value or 2,
-        category_name="Technical",
+        category_id=cat_id,
+        category_name=cat_names.get(cat_id, "Technical"),
         primary_host_spoid=draft.primary_host_spoid.value or profile.primary_spoid,
         cohost_spoids=draft.cohost_spoids.value or [],
-        start_date=str(draft.start_datetime_ist.value or "2026-12-12")[:10],
-        end_date=str(draft.end_datetime_ist.value or "2026-12-12")[:10],
+        start_date=str(draft.start_datetime_ist.value or fallback_date)[:10],
+        end_date=str(draft.end_datetime_ist.value or fallback_date)[:10],
         published=True,
         cancelled=False,
         is_reported=True,
         ieee_attending=draft.ieee_members_attended.value or 0,
         guests_attending=draft.guests_attended.value or 0,
     )
+    filtered_baseline = [e for e in baseline_events if e.event_id != new_ev.event_id]
     projected = evaluate_compliance(
         profile,
-        baseline_events + [new_ev],
+        filtered_baseline + [new_ev],
         reporting_year=state.get("reporting_year", 2026),
     )
     return {
@@ -392,39 +545,15 @@ async def catchup_planner_node(state: IEEEAgentGraphState) -> dict[str, Any]:
     preset = state.get("ou_preset", "mec_sb_cs")
     profile = DEFAULT_OU_PRESETS.get(preset, DEFAULT_OU_PRESETS["mec_sb_cs"])
     baseline_events = [NormalizedVToolsEvent.model_validate(e) for e in state.get("baseline_events", [])]
+    year = state.get("reporting_year", 2026)
 
-    # Joint-event high-leverage proposal avoiding Dec 15-23 university exam blackout
-    proposals = [
-        PlannedCatchUpEvent(
-            title="1-Hour Virtual IEEE CS DVP Talk: GenAI in Industry",
-            category_id=2,
-            primary_host_spoid="SBC35681" if profile.mode == "SB_AND_SBC" else profile.primary_spoid,
-            cohost_spoids=["STB35681", "CH10014"] if profile.mode == "SB_AND_SBC" else ["R00145"],
-            proposed_date="2026-12-26",
-            estimated_prep_days=3,
-            delivery_mode="virtual",
-            joint_efficiency_tag="3x Joint-Event Efficiency: Clears SB + CS SBC + Section Credit",
-            rationale="Scheduled Dec 26 (avoids Dec 15-23 exam blackout) with 3-way co-hosting.",
-        ),
-        PlannedCatchUpEvent(
-            title="Campus Peer Hands-On Lab & IEEE Membership Drive",
-            category_id=2,
-            primary_host_spoid="SBC35681" if profile.mode == "SB_AND_SBC" else profile.primary_spoid,
-            cohost_spoids=["STB35681"],
-            proposed_date="2026-12-28",
-            estimated_prep_days=4,
-            delivery_mode="hybrid",
-            joint_efficiency_tag="2x Efficiency + Membership Growth",
-            rationale="Converts prospective guests into IEEE members before Dec 31 snapshot.",
-        ),
-    ]
+    proposals = generate_catchup_options(profile, baseline_events, reporting_year=year)
+    proof = simulate_plan(profile, baseline_events, [proposals[0]], reporting_year=year)
+    if not proof.all_deficits_cleared and len(proposals) > 1:
+        proof_both = simulate_plan(profile, baseline_events, proposals, reporting_year=year)
+        if proof_both.all_deficits_cleared or len(proof_both.residual_deficits) < len(proof.residual_deficits):
+            proof = proof_both
 
-    proof = simulate_plan(
-        profile,
-        baseline_events,
-        [proposals[0]],
-        reporting_year=state.get("reporting_year", 2026),
-    )
     kit = build_catchup_action_kit(proposals[0], profile.unit_name)
 
     return {
@@ -438,8 +567,6 @@ async def catchup_planner_node(state: IEEEAgentGraphState) -> dict[str, Any]:
 async def format_deliverables_node(state: IEEEAgentGraphState) -> dict[str, Any]:
     """Node 8: Build vTools 5-tab export and Section/Society Annual Report Markdown."""
     draft = VToolsEventReportDraft.model_validate(state["event_draft"])
-    from ..domain.rules_engine import ComplianceReport
-
     projected = ComplianceReport.model_validate(state["projected_compliance"])
     csv_sum = AttendanceSummary.model_validate(state["csv_summary"]) if state.get("csv_summary") else None
     vtools_exp = build_vtools_export(draft)
@@ -479,7 +606,10 @@ async def human_signoff_final_node(state: IEEEAgentGraphState) -> Command:
     decision = OfficerSignOffDecision.model_validate(raw)
 
     if decision.action == "REQUEST_PLAN_REVISION":
-        return Command(goto="catchup_planner")
+        return Command(
+            update={"revision_notes": decision.revision_notes or ""},
+            goto="catchup_planner",
+        )
     if decision.action == "REJECT_ARCHIVE":
         return Command(update={"workflow_status": "REJECTED_BY_OFFICER"}, goto="__end__")
     if not decision.attestation_checked:
@@ -490,6 +620,11 @@ async def human_signoff_final_node(state: IEEEAgentGraphState) -> Command:
         settings.audit_hmac_secret.get_secret_value(),
         settings.resolve_path(settings.audit_ledger_path),
     )
+    sim_proof = (
+        PlanSimulationProof.model_validate(state["plan_simulation_proof"])
+        if state.get("plan_simulation_proof")
+        else None
+    )
     seal = ledger.append(
         workflow_thread_id=state["thread_id"],
         action_type="OFFICER_FINAL_SIGNOFF",
@@ -498,6 +633,7 @@ async def human_signoff_final_node(state: IEEEAgentGraphState) -> Command:
         officer_role=decision.officer_role,
         payload=vtools_exp,
         human_edits_diff=[FieldEditDiff.model_validate(d) for d in state.get("human_edits_diff", [])],
+        simulation_proof_snapshot=sim_proof,
     )
     return Command(
         update={

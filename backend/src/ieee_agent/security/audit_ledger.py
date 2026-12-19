@@ -86,7 +86,8 @@ class AuditLedger:
         return list(self._seals)
 
     def load_seals(self, seals: list[ImmutableAuditSeal]) -> None:
-        self._seals = list(seals)
+        with self._lock:
+            self._seals = list(seals)
 
     def append(
         self,
@@ -174,4 +175,6 @@ class AuditLedger:
         return seal
 
     def verify(self) -> tuple[bool, int | None, str]:
-        return verify_hash_chain(self._seals, self._secret)
+        with self._lock:
+            self._reload()
+            return verify_hash_chain(self._seals, self._secret)

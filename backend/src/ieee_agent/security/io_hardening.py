@@ -31,9 +31,16 @@ def sanitize_uploaded_image(raw_bytes: bytes, max_bytes: int = 10 * 1024 * 1024)
         with Image.open(io.BytesIO(raw_bytes)) as probe:
             probe.verify()
         with Image.open(io.BytesIO(raw_bytes)) as img:
-            transposed = ImageOps.exif_transpose(img).convert("RGB")
+            transposed = ImageOps.exif_transpose(img)
+            if transposed.mode in ("RGBA", "LA") or (transposed.mode == "P" and "transparency" in transposed.info):
+                rgba = transposed.convert("RGBA")
+                bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[3])
+                rgb = bg.convert("RGB")
+            else:
+                rgb = transposed.convert("RGB")
             out = io.BytesIO()
-            transposed.save(out, format="PNG", optimize=True)
+            rgb.save(out, format="PNG", optimize=True)
             return out.getvalue()
     except Exception as exc:
         raise ValueError(f"Corrupt or unsafe image payload: {exc}") from exc
@@ -74,8 +81,8 @@ class SafeVToolsClient:
 
         try:
             infos = socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)
-        except socket.gaierror:
-            return url
+        except socket.gaierror as exc:
+            raise ValueError(f"DNS resolution failed for {parsed.hostname}: {exc}") from exc
 
         for info in infos:
             ip = ipaddress.ip_address(info[4][0])

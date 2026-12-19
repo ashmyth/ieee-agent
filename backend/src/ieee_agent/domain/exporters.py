@@ -3,28 +3,37 @@
 from typing import Any
 
 from ..schemas.artifacts import VToolsEventReportDraft
-from ..security.io_hardening import neutralize_csv_formula_cell, sanitize_html_output
+from ..security.io_hardening import sanitize_html_output
+from ..security.privacy_pipeline import PresidioTextVault
 from .rules_engine import ComplianceReport, PlannedCatchUpEvent
 
 
 def build_vtools_export(draft: VToolsEventReportDraft) -> dict[str, Any]:
     """Build 1:1 vTools 5-tab copy-paste dictionary & v8 JSON payload (PII sanitized)."""
+    vault = PresidioTextVault()
+    speaker_allowlist = [sp.full_name.value for sp in draft.speakers if sp.full_name.value]
+
     speakers_out = []
     for sp in draft.speakers:
+        scrubbed_bio, _ = vault.scrub(sp.biography.value or "", speaker_allowlist=speaker_allowlist)
         speakers_out.append(
             {
-                "full_name": neutralize_csv_formula_cell(sp.full_name.value),
-                "organization": neutralize_csv_formula_cell(sp.organization.value),
+                "full_name": sp.full_name.value or "",
+                "organization": sp.organization.value or "",
                 "email_private": sp.email.value,
-                "biography_html": sanitize_html_output(f"<p>{sp.biography.value or ''}</p>"),
+                "biography_html": sanitize_html_output(f"<p>{scrubbed_bio}</p>"),
                 "topic": sp.topic.value,
                 "is_dlp_dvp": sp.is_dlp_dvp,
             }
         )
 
+    scrubbed_desc, _ = vault.scrub(draft.description.value or "", speaker_allowlist=speaker_allowlist)
+    scrubbed_venue, _ = vault.scrub(draft.venue_name_or_url.value or "", speaker_allowlist=speaker_allowlist)
+    is_virtual = (draft.delivery_mode.value or "").lower() == "virtual"
+
     return {
         "basic_info": {
-            "title": neutralize_csv_formula_cell(draft.title.value),
+            "title": draft.title.value or "",
             "category_id": draft.category_id.value,
             "subcategory_id": draft.subcategory_id.value,
             "primary_host_spoid": draft.primary_host_spoid.value,
@@ -36,10 +45,10 @@ def build_vtools_export(draft: VToolsEventReportDraft) -> dict[str, Any]:
             "start_datetime_ist": draft.start_datetime_ist.value,
             "end_datetime_ist": draft.end_datetime_ist.value,
             "delivery_mode": draft.delivery_mode.value,
-            "venue_name_or_url": draft.venue_name_or_url.value,
-            "city": draft.city.value,
-            "country_id": 96,
-            "state_id": 846,
+            "venue_name_or_url": scrubbed_venue,
+            "city": None if is_virtual else draft.city.value,
+            "country_id": None if is_virtual else 96,
+            "state_id": None if is_virtual else 846,
         },
         "speakers": speakers_out,
         "attendance_report": {
@@ -48,7 +57,7 @@ def build_vtools_export(draft: VToolsEventReportDraft) -> dict[str, Any]:
             "total_attended": (draft.ieee_members_attended.value or 0) + (draft.guests_attended.value or 0),
             "pii_sanitized": True,
         },
-        "description_html": sanitize_html_output(f"<p>{draft.description.value or ''}</p>"),
+        "description_html": sanitize_html_output(f"<p>{scrubbed_desc}</p>"),
     }
 
 
