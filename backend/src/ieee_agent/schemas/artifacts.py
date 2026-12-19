@@ -2,6 +2,7 @@
 
 from enum import StrEnum
 from typing import Any, Generic, TypeVar
+
 from pydantic import BaseModel, Field
 
 T = TypeVar("T")

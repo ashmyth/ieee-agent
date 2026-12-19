@@ -39,7 +39,7 @@ def sanitize_uploaded_image(raw_bytes: bytes, max_bytes: int = 10 * 1024 * 1024)
         raise ValueError(f"Corrupt or unsafe image payload: {exc}") from exc
 
 
-def neutralize_csv_formula_cell(value: str | int | float | None) -> str:
+def neutralize_csv_formula_cell(value: str | float | None) -> str:
     """Prevent Excel/Sheets DDE/CSV formula injection on exported spreadsheets."""
     if value is None:
         return ""
@@ -60,7 +60,7 @@ def sanitize_html_output(html_text: str) -> str:
 class SafeVToolsClient:
     """SSRF-hardened HTTPS client strictly allowlisting events.vtools.ieee.org."""
 
-    ALLOWED_HOSTS = {"events.vtools.ieee.org"}
+    ALLOWED_HOSTS: frozenset[str] = frozenset({"events.vtools.ieee.org"})
 
     @classmethod
     def validate_url(cls, url: str) -> str:

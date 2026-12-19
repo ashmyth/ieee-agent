@@ -1,6 +1,5 @@
 """SQLModel async SQLite engine configured with WAL mode."""
 
-from pathlib import Path
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlmodel import SQLModel

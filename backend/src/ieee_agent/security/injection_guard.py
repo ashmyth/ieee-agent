@@ -3,6 +3,7 @@
 import re
 import secrets
 import unicodedata
+
 from pydantic import BaseModel, Field
 
 _SMUGGLING_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\U000e0000-\U000e007f]")

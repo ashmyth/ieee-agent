@@ -6,7 +6,7 @@ import hmac
 import io
 import re
 import secrets
-from typing import Iterable
+from collections.abc import Iterable
 
 import filetype
 from presidio_analyzer import AnalyzerEngine, Pattern, PatternRecognizer
@@ -214,7 +214,7 @@ class PresidioTextVault:
             s = item.strip()
             if s:
                 expanded_allowlist.append(s)
-                stripped = re.sub(r"^(?:Dr\.?|Prof\.?|Mr\.?|Ms\.?|Mrs\.?|Er\.?)\s+", "", s, flags=re.I)
+                stripped = re.sub(r"^(?:Dr\.?|Prof\.?|Mr\.?|Ms\.?|Mrs\.?|Er\.?)\s+", "", s, flags=re.IGNORECASE)
                 if stripped and stripped not in expanded_allowlist:
                     expanded_allowlist.append(stripped)
 

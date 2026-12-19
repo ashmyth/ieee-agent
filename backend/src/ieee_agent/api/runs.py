@@ -3,7 +3,6 @@
 import asyncio
 import json
 import uuid
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
@@ -184,7 +183,7 @@ async def stream_run(thread_id: str, request: Request):
                 }
                 if env.event_type in ("hitl.interrupt", "run.completed", "run.error"):
                     break
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 yield {"event": "ping", "data": "{}"}
 
     return EventSourceResponse(event_generator())

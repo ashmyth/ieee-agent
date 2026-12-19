@@ -1,10 +1,10 @@
 """IEEE Domain Engine, MGA §3.4/§9.7 Rules, 7 Traps & simulate_plan() tests."""
 
+import json
 from datetime import date
 from pathlib import Path
-import json
-import pytest
 
+import pytest
 from ieee_agent.domain.policy_packs import DEFAULT_OU_PRESETS
 from ieee_agent.domain.rules_engine import (
     PlannedCatchUpEvent,

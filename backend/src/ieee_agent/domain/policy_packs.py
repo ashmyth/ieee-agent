@@ -1,6 +1,7 @@
 """Configurable IEEE MGA Policy Packs for Student Branches, Chapters, and Sections."""
 
 from typing import Literal
+
 from pydantic import BaseModel, Field
 
 

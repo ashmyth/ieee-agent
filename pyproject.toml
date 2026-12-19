@@ -52,6 +52,7 @@ where = ["backend/src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "eval_fast: Zero-cost deterministic evaluation and verification gate tests",
     "eval_live: Live LLM golden dataset evaluation tests",

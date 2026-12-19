@@ -1,6 +1,7 @@
 """SQLModel persistence tables for workflow runs and tamper-evident audit seals."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from sqlmodel import Field, SQLModel
 
 
@@ -10,8 +11,8 @@ class WorkflowRunRecord(SQLModel, table=True):
     thread_id: str = Field(primary_key=True)
     ou_preset: str = "mec_sb_cs"
     status: str = "CREATED"
-    created_at_utc: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
-    updated_at_utc: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at_utc: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+    updated_at_utc: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 
 class AuditSealRecord(SQLModel, table=True):

@@ -1,7 +1,7 @@
 """Pure-Python deterministic IEEE MGA §3.4 / §9.7 Compliance Engine, 7 Rule Traps & simulate_plan()."""
 
-from datetime import date, datetime, timezone
-from typing import Any
+from datetime import date
+
 from pydantic import BaseModel, Field
 
 from ..schemas.evaluation import PlanSimulationProof

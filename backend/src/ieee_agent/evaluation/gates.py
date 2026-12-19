@@ -1,6 +1,7 @@
 """Tier 1 Zero-Cost Deterministic VReAct Verification Gates (<2ms, $0 token cost)."""
 
 import re
+
 from rapidfuzz import fuzz
 
 from ..schemas.artifacts import (

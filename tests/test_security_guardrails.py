@@ -1,16 +1,22 @@
 """Security & privacy guardrail unit tests (OWASP LLM & Agentic AI Top 10)."""
 
 from pathlib import Path
-import pytest
 
+import pytest
 from ieee_agent.security.audit_ledger import AuditLedger, verify_hash_chain
-from ieee_agent.security.injection_guard import PromptInjectionGuard, spotlight_untrusted
+from ieee_agent.security.injection_guard import (
+    PromptInjectionGuard,
+    spotlight_untrusted,
+)
 from ieee_agent.security.io_hardening import (
     SafeVToolsClient,
     neutralize_csv_formula_cell,
     sanitize_html_output,
 )
-from ieee_agent.security.privacy_pipeline import PresidioTextVault, process_attendance_csv_locally
+from ieee_agent.security.privacy_pipeline import (
+    PresidioTextVault,
+    process_attendance_csv_locally,
+)
 from ieee_agent.security.redteam_selftest import run_redteam_selftest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -90,3 +96,24 @@ def test_redteam_selftest_all_pass():
     report = run_redteam_selftest(SAMPLE_CSV, SAMPLE_CHAT, "test-secret-key")
     assert report["all_passed"] is True
     assert len(report["checks"]) == 4
+
+
+def test_audit_ledger_persists_and_chains_across_instances(tmp_path):
+    from ieee_agent.security.audit_ledger import AuditLedger
+
+    path = tmp_path / "ledger.jsonl"
+    kwargs = dict(
+        workflow_thread_id="t1",
+        action_type="OFFICER_FINAL_SIGNOFF",
+        approved_by_name="A",
+        approved_by_ieee_member_id="1",
+        officer_role="Chair",
+        payload={"x": 1},
+    )
+    AuditLedger("secret", path).append(**kwargs)
+    second = AuditLedger("secret", path)
+    second.append(**kwargs)
+    reloaded = AuditLedger("secret", path)
+    assert len(reloaded.seals) == 2
+    assert reloaded.verify()[0] is True
+    assert AuditLedger("wrong", path).verify()[0] is False

@@ -1,12 +1,16 @@
 """FastMCP v4 server exposing deterministic IEEE Operations tools for stdio & Streamable HTTP."""
 
-from pathlib import Path
 from typing import Any
+
 from fastmcp import FastMCP
 
 from ..config import get_settings
 from ..domain.policy_packs import DEFAULT_OU_PRESETS
-from ..domain.rules_engine import PlannedCatchUpEvent, evaluate_compliance, simulate_plan
+from ..domain.rules_engine import (
+    PlannedCatchUpEvent,
+    evaluate_compliance,
+    simulate_plan,
+)
 from ..domain.vtools_client import VToolsSyncService
 from ..security.privacy_pipeline import process_attendance_csv_locally
 

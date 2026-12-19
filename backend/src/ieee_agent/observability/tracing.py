@@ -1,8 +1,8 @@
 """OpenTelemetry DualSinkSpanProcessor (in-memory ring + SSE) & structlog PII/key redactor."""
 
-from collections import deque
-from datetime import datetime, timezone
 import re
+from collections import deque
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
@@ -56,7 +56,7 @@ class RingBufferSpanProcessor(SpanProcessor):
                 "duration_ms": duration_ms,
                 "status": span.status.status_code.name if span.status else "UNSET",
                 "attributes": attrs,
-                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                "timestamp_utc": datetime.now(UTC).isoformat(),
             }
         )
 

@@ -2,9 +2,14 @@
 
 from datetime import datetime
 from typing import Any, Literal
+
 from pydantic import BaseModel, Field
 
-from .artifacts import AttributedField, FieldStatus, OutreachDraft, VToolsEventReportDraft
+from .artifacts import (
+    FieldStatus,
+    OutreachDraft,
+    VToolsEventReportDraft,
+)
 from .evaluation import PlanSimulationProof, VerificationIssue
 
 OfficerRole = Literal[

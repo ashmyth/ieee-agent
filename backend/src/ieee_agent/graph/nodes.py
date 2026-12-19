@@ -1,8 +1,7 @@
 """LangGraph nodes with CaMeL privilege separation, VReAct self-eval, and idempotent HITL interrupts."""
 
 import hashlib
-import json
-from datetime import date, datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from langgraph.types import Command, interrupt
@@ -50,7 +49,10 @@ from ..schemas.hitl import (
 from ..security.audit_ledger import AuditLedger, compute_payload_sha256
 from ..security.injection_guard import PromptInjectionGuard, spotlight_untrusted
 from ..security.io_hardening import sanitize_uploaded_image
-from ..security.privacy_pipeline import PresidioTextVault, process_attendance_csv_locally
+from ..security.privacy_pipeline import (
+    PresidioTextVault,
+    process_attendance_csv_locally,
+)
 from .state import IEEEAgentGraphState
 
 
@@ -273,7 +275,7 @@ def _apply_human_overrides(
     existing_diffs: list[dict[str, Any]],
 ) -> tuple[VToolsEventReportDraft, list[dict[str, Any]]]:
     diffs = list(existing_diffs)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     def _update_af(af: AttributedField, new_val: Any, reason: str) -> AttributedField:
         if af.value != new_val or af.status != FieldStatus.HUMAN_VERIFIED:
@@ -484,7 +486,10 @@ async def human_signoff_final_node(state: IEEEAgentGraphState) -> Command:
         raise ValueError("Officer attestation checkbox must be checked to sign off.")
 
     settings = get_settings()
-    ledger = AuditLedger(settings.audit_hmac_secret.get_secret_value())
+    ledger = AuditLedger(
+        settings.audit_hmac_secret.get_secret_value(),
+        settings.resolve_path(settings.audit_ledger_path),
+    )
     seal = ledger.append(
         workflow_thread_id=state["thread_id"],
         action_type="OFFICER_FINAL_SIGNOFF",

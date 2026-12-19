@@ -1,11 +1,11 @@
 """End-to-end tests for VReAct gates, abstention invariant, and LangGraph HITL pause/resume."""
 
 from pathlib import Path
+
 import pytest
+from ieee_agent.graph.builder import build_ieee_agent_graph
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
-
-from ieee_agent.graph.builder import build_ieee_agent_graph
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEMO_DIR = REPO_ROOT / "data" / "demo_evidence"

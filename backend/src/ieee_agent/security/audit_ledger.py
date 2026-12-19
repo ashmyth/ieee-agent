@@ -3,8 +3,10 @@
 import hashlib
 import hmac
 import json
+import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from ..schemas.evaluation import PlanSimulationProof
@@ -63,9 +65,21 @@ def verify_hash_chain(seals: list[ImmutableAuditSeal], hmac_secret: str) -> tupl
 class AuditLedger:
     """In-memory / DB-backed append-only tamper-evident audit ledger."""
 
-    def __init__(self, hmac_secret: str) -> None:
+    _lock = threading.Lock()
+
+    def __init__(self, hmac_secret: str, path: Path | None = None) -> None:
         self._secret = hmac_secret
+        self._path = path
         self._seals: list[ImmutableAuditSeal] = []
+        self._reload()
+
+    def _reload(self) -> None:
+        if self._path is not None and self._path.exists():
+            self._seals = [
+                ImmutableAuditSeal.model_validate_json(line)
+                for line in self._path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
 
     @property
     def seals(self) -> list[ImmutableAuditSeal]:
@@ -86,8 +100,33 @@ class AuditLedger:
         human_edits_diff: list[FieldEditDiff] | None = None,
         simulation_proof_snapshot: PlanSimulationProof | None = None,
     ) -> ImmutableAuditSeal:
+        with self._lock:
+            return self._append_locked(
+                workflow_thread_id=workflow_thread_id,
+                action_type=action_type,
+                approved_by_name=approved_by_name,
+                approved_by_ieee_member_id=approved_by_ieee_member_id,
+                officer_role=officer_role,
+                payload=payload,
+                human_edits_diff=human_edits_diff,
+                simulation_proof_snapshot=simulation_proof_snapshot,
+            )
+
+    def _append_locked(
+        self,
+        *,
+        workflow_thread_id: str,
+        action_type: str,
+        approved_by_name: str,
+        approved_by_ieee_member_id: str,
+        officer_role: str,
+        payload: Any,
+        human_edits_diff: list[FieldEditDiff] | None = None,
+        simulation_proof_snapshot: PlanSimulationProof | None = None,
+    ) -> ImmutableAuditSeal:
+        self._reload()  # re-sync with other writers
         prev_hash = self._seals[-1].audit_seal_sha256 if self._seals else GENESIS_HASH
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         audit_id = f"seal-{uuid.uuid4().hex[:12]}"
         payload_sha = compute_payload_sha256(payload)
         edits = human_edits_diff or []
@@ -128,6 +167,10 @@ class AuditLedger:
             hmac_signature=sig,
         )
         self._seals.append(seal)
+        if self._path is not None:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            with self._path.open("a", encoding="utf-8") as fh:
+                fh.write(seal.model_dump_json() + "\n")
         return seal
 
     def verify(self) -> tuple[bool, int | None, str]:

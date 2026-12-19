@@ -1,11 +1,19 @@
 """Tier 2 Semantic Faithfulness Judge (Evaluator-Optimizer) with deterministic fallback."""
 
+import structlog
 from pydantic import BaseModel, Field
 
 from ..gateway.router import AgentExecutionBudget
 from ..gateway.structured import StructuredGateway
-from ..schemas.artifacts import FieldStatus, VToolsEventReportDraft
-from ..schemas.evaluation import CriterionScore, SelfEvalVerdict, VerificationIssue, VerificationSeverity
+from ..schemas.artifacts import VToolsEventReportDraft
+from ..schemas.evaluation import (
+    CriterionScore,
+    SelfEvalVerdict,
+    VerificationIssue,
+    VerificationSeverity,
+)
+
+logger = structlog.get_logger(__name__)
 
 
 class _LLMJudgeResponse(BaseModel):
@@ -67,8 +75,8 @@ async def evaluate_draft_semantics(
             formatting_score = judge_res.formatting_score
             if judge_res.critique:
                 critique = judge_res.critique
-        except Exception:
-            pass
+        except Exception as exc:  # judge failure -> keep deterministic scores
+            logger.warning("llm_judge_failed", error=str(exc))
 
     completeness_score = 1.0 if not hitl_needed else 0.85
     overall = round((grounding_score * 0.5) + (completeness_score * 0.3) + (formatting_score * 0.2), 3)

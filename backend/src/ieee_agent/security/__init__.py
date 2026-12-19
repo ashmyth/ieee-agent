@@ -1,7 +1,11 @@
 """Security, privacy, prompt-injection firewall, I/O hardening, and audit ledger."""
 
 from .audit_ledger import AuditLedger, verify_hash_chain
-from .injection_guard import InjectionScanResult, PromptInjectionGuard, spotlight_untrusted
+from .injection_guard import (
+    InjectionScanResult,
+    PromptInjectionGuard,
+    spotlight_untrusted,
+)
 from .io_hardening import (
     SafeVToolsClient,
     neutralize_csv_formula_cell,

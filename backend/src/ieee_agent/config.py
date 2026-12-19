@@ -1,8 +1,9 @@
 """Application configuration using pydantic-settings with SecretStr protection."""
 
-from pathlib import Path
 from functools import lru_cache
-from pydantic import Field, SecretStr
+from pathlib import Path
+
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,6 +46,7 @@ class Settings(BaseSettings):
     # Persistence & Paths
     app_db_path: str = "data/runtime/app.db"
     checkpoint_db_path: str = "data/runtime/checkpoints.db"
+    audit_ledger_path: str = "data/runtime/audit_ledger.jsonl"
     vtools_cache_path: str = "data/cache/vtools_last_live.json"
     vtools_snapshot_path: str = "data/snapshots/vtools_kerala_2026_snapshot.json"
     vtools_offline_only: bool = False

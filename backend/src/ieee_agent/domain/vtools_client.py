@@ -4,9 +4,13 @@ import json
 from pathlib import Path
 from typing import Literal
 
+import structlog
+
 from ..config import Settings
 from ..security.io_hardening import SafeVToolsClient
 from .rules_engine import NormalizedVToolsEvent
+
+logger = structlog.get_logger(__name__)
 
 VTOOLS_EVENTS_V8_URL = "https://events.vtools.ieee.org/RST/events/api/public/v8/events/list.json"
 
@@ -84,10 +88,11 @@ class VToolsSyncService:
                     cache_path.parent.mkdir(parents=True, exist_ok=True)
                     cache_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
                     return normalize_vtools_v8_payload(raw), "LIVE_V8"
-            except Exception:
-                pass
+            except Exception as exc:  # network/parse failure -> degrade to cache/snapshot
+                logger.warning("vtools_live_fetch_failed", error=str(exc))
 
-        if cache_path.exists():
+        offline = force_offline or self.settings.vtools_offline_only
+        if not offline and cache_path.exists():
             raw_cache = json.loads(cache_path.read_text(encoding="utf-8"))
             return normalize_vtools_v8_payload(raw_cache), "DISK_CACHE"
 

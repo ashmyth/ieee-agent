@@ -1,6 +1,7 @@
 """Deliverable exporters: vTools 5-tab copy-paste, v8 JSON, Annual Report Markdown & Catch-Up Kit."""
 
 from typing import Any
+
 from ..schemas.artifacts import VToolsEventReportDraft
 from ..security.io_hardening import neutralize_csv_formula_cell, sanitize_html_output
 from .rules_engine import ComplianceReport, PlannedCatchUpEvent

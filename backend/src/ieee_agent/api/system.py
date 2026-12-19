@@ -1,13 +1,15 @@
 """System endpoints: health, vTools baseline sync, Red-Team Shield, audit verify & OTel telemetry."""
 
 from typing import Any
-from fastapi import APIRouter, Query, Request
+
+from fastapi import APIRouter, Query
 
 from ..config import get_settings
 from ..domain.policy_packs import DEFAULT_OU_PRESETS
 from ..domain.rules_engine import evaluate_compliance
 from ..domain.vtools_client import VToolsSyncService
 from ..observability.tracing import get_recent_spans
+from ..security.audit_ledger import AuditLedger
 from ..security.redteam_selftest import run_redteam_selftest
 
 router = APIRouter(prefix="/api/v1", tags=["system"])
@@ -56,3 +58,15 @@ async def security_redteam_selftest() -> dict[str, Any]:
 async def telemetry_summary() -> dict[str, Any]:
     spans = get_recent_spans()
     return {"span_count": len(spans), "spans": spans}
+
+
+@router.get("/audit/verify")
+async def audit_verify() -> dict[str, Any]:
+    """Verify the persisted SHA-256 + HMAC audit chain end to end."""
+    settings = get_settings()
+    ledger = AuditLedger(
+        settings.audit_hmac_secret.get_secret_value(),
+        settings.resolve_path(settings.audit_ledger_path),
+    )
+    ok, bad_idx, message = ledger.verify()
+    return {"valid": ok, "blocks": len(ledger.seals), "broken_at": bad_idx, "message": message}
