@@ -1,0 +1,162 @@
+{
+  "meta": {
+    "version": "vTools Api::V8",
+    "snapshot_note": "Authentic 2026 IEEE Kerala Section (R00145) baseline snapshot for offline resilience & demo",
+    "generated_at_utc": "2026-12-19T00:00:00Z"
+  },
+  "categories": [
+    {"id": "1", "name": "Professional", "subcategories": [{"id": "1", "name": "Continuing Education"}, {"id": "2", "name": "Professional Development"}, {"id": "3", "name": "Industry Relations"}, {"id": "4", "name": "Professional (Other)"}]},
+    {"id": "2", "name": "Technical", "subcategories": []},
+    {"id": "3", "name": "Nontechnical", "subcategories": [{"id": "5", "name": "Social"}, {"id": "6", "name": "Awards Dinner"}, {"id": "7", "name": "Pre-University Activities"}, {"id": "8", "name": "Nontechnical (Other)"}]},
+    {"id": "4", "name": "Administrative", "subcategories": [{"id": "9", "name": "ExCom"}, {"id": "10", "name": "Officer Training"}]},
+    {"id": "5", "name": "Humanitarian", "subcategories": [{"id": "11", "name": "SIGHT"}, {"id": "12", "name": "Other"}]},
+    {"id": "6", "name": "Pre-U STEM Program", "subcategories": [{"id": "13", "name": "Camp"}, {"id": "14", "name": "Career Day"}, {"id": "15", "name": "Competition/STEM Fairs"}, {"id": "16", "name": "Girls in STEM"}, {"id": "17", "name": "Industry/Company Tour"}, {"id": "18", "name": "Mentoring"}, {"id": "19", "name": "Parent Program"}, {"id": "20", "name": "Student Workshop"}, {"id": "21", "name": "Teacher Workshop"}]}
+  ],
+  "data": [
+    {
+      "id": "574673",
+      "type": "events",
+      "attributes": {
+        "id": 574673,
+        "title": "Linux Escape Room: Hands-On Systems Challenge",
+        "description": "<p>Hands-on Linux terminal & shell debugging challenge organized by IEEE CS SBC MEC.</p>",
+        "start-time": "2026-10-18T09:30:00Z",
+        "end-time": "2026-10-18T12:30:00Z",
+        "time-zone": {"name": "Asia/Kolkata", "utc-offset": 5},
+        "primary-host": {"spoid": "SBC35681", "name": "Model Engineering College,C16", "class_code": "SUBT", "type_code": "BRCH", "section_spoids": "R00145", "region_spoids": "R0", "society_spoids": "C016", "report_submitted": "2026-10-20T10:15:00Z"},
+        "cohosts": [{"spoid": "STB35681", "name": "Model Engineering College", "class_code": "SUBG", "type_code": "STBR", "section_spoids": "R00145", "region_spoids": "R0"}],
+        "tags": ["#IEEECS", "#Linux", "#KeralaSection"],
+        "contact-email": "cs.chair@mec-ieee.example.org",
+        "location-type": "physical",
+        "city": "Kochi",
+        "publish": true,
+        "cancelled": false,
+        "ieee-attending": 34,
+        "guests-attending": 12,
+        "link": "https://events.vtools.ieee.org/m/574673"
+      },
+      "relationships": {
+        "category": {"data": {"id": "2", "type": "categories"}},
+        "subcategory": {"data": null},
+        "country": {"data": {"id": "96", "type": "countries"}},
+        "state": {"data": {"id": "846", "type": "states"}}
+      }
+    },
+    {
+      "id": "576830",
+      "type": "events",
+      "attributes": {
+        "id": 576830,
+        "title": "Nov Linux & Cloud Native Session",
+        "description": "<p>Practical session on containers and cloud deployments.</p>",
+        "start-time": "2026-11-09T10:00:00Z",
+        "end-time": "2026-11-09T12:00:00Z",
+        "time-zone": {"name": "Asia/Kolkata", "utc-offset": 5},
+        "primary-host": {"spoid": "SBC35681", "name": "Model Engineering College,C16", "class_code": "SUBT", "type_code": "BRCH", "section_spoids": "R00145", "region_spoids": "R0", "society_spoids": "C016", "report_submitted": null},
+        "cohosts": [{"spoid": "STB35681", "name": "Model Engineering College", "class_code": "SUBG", "type_code": "STBR", "section_spoids": "R00145", "region_spoids": "R0"}],
+        "tags": ["#IEEECS", "#Cloud"],
+        "contact-email": "cs.chair@mec-ieee.example.org",
+        "location-type": "virtual",
+        "virtual-info": "<p>Meet link shared on group.</p>",
+        "publish": true,
+        "cancelled": false,
+        "ieee-attending": null,
+        "guests-attending": null,
+        "link": "https://events.vtools.ieee.org/m/576830"
+      },
+      "relationships": {
+        "category": {"data": {"id": "2", "type": "categories"}},
+        "subcategory": {"data": null},
+        "country": {"data": null},
+        "state": {"data": null}
+      }
+    },
+    {
+      "id": "576969",
+      "type": "events",
+      "attributes": {
+        "id": 576969,
+        "title": "IEEE SB MEC 3rd ExCom Planning Sync",
+        "description": "<p>Executive committee operational sync for Q4 events and officer handover.</p>",
+        "start-time": "2026-09-22T14:00:00Z",
+        "end-time": "2026-09-22T15:30:00Z",
+        "time-zone": {"name": "Asia/Kolkata", "utc-offset": 5},
+        "primary-host": {"spoid": "STB35681", "name": "Model Engineering College", "class_code": "SUBG", "type_code": "STBR", "section_spoids": "R00145", "region_spoids": "R0", "report_submitted": "2026-09-23T08:00:00Z"},
+        "cohosts": [],
+        "tags": ["#ExCom"],
+        "contact-email": "sb.sec@mec-ieee.example.org",
+        "location-type": "physical",
+        "city": "Kochi",
+        "publish": true,
+        "cancelled": false,
+        "ieee-attending": 14,
+        "guests-attending": 0,
+        "link": "https://events.vtools.ieee.org/m/576969"
+      },
+      "relationships": {
+        "category": {"data": {"id": "4", "type": "categories"}},
+        "subcategory": {"data": {"id": "9", "type": "subcategories"}},
+        "country": {"data": {"id": "96", "type": "countries"}},
+        "state": {"data": {"id": "846", "type": "states"}}
+      }
+    },
+    {
+      "id": "602831",
+      "type": "events",
+      "attributes": {
+        "id": 602831,
+        "title": "IEEE Day Freshers Social & Icebreaker",
+        "description": "<p>Annual IEEE Day community celebration and freshers welcome.</p>",
+        "start-time": "2026-10-06T11:00:00Z",
+        "end-time": "2026-10-06T13:00:00Z",
+        "time-zone": {"name": "Asia/Kolkata", "utc-offset": 5},
+        "primary-host": {"spoid": "STB35681", "name": "Model Engineering College", "class_code": "SUBG", "type_code": "STBR", "section_spoids": "R00145", "region_spoids": "R0", "report_submitted": "2026-10-07T09:30:00Z"},
+        "cohosts": [],
+        "tags": ["#IEEEDAY"],
+        "contact-email": "sb.sec@mec-ieee.example.org",
+        "location-type": "physical",
+        "city": "Kochi",
+        "publish": true,
+        "cancelled": false,
+        "ieee-attending": 42,
+        "guests-attending": 25,
+        "link": "https://events.vtools.ieee.org/m/602831"
+      },
+      "relationships": {
+        "category": {"data": {"id": "3", "type": "categories"}},
+        "subcategory": {"data": {"id": "5", "type": "subcategories"}},
+        "country": {"data": {"id": "96", "type": "countries"}},
+        "state": {"data": {"id": "846", "type": "states"}}
+      }
+    },
+    {
+      "id": "604102",
+      "type": "events",
+      "attributes": {
+        "id": 604102,
+        "title": "IEEE CS Kerala Chapter: Distributed Systems Colloquium",
+        "description": "<p>Section-level technical colloquium by IEEE Computer Society Kerala Chapter.</p>",
+        "start-time": "2026-08-14T10:00:00Z",
+        "end-time": "2026-08-14T13:00:00Z",
+        "time-zone": {"name": "Asia/Kolkata", "utc-offset": 5},
+        "primary-host": {"spoid": "CH10014", "name": "Kerala Section Chapter, C16", "class_code": "SUBT", "type_code": "CHPT", "section_spoids": "R00145", "region_spoids": "R0", "society_spoids": "C016", "report_submitted": "2026-08-16T06:00:00Z"},
+        "cohosts": [],
+        "tags": ["#IEEECS", "#KeralaSection"],
+        "contact-email": "chair@ieeecs-kerala.example.org",
+        "location-type": "hybrid",
+        "city": "Thiruvananthapuram",
+        "publish": true,
+        "cancelled": false,
+        "ieee-attending": 65,
+        "guests-attending": 22,
+        "link": "https://events.vtools.ieee.org/m/604102"
+      },
+      "relationships": {
+        "category": {"data": {"id": "2", "type": "categories"}},
+        "subcategory": {"data": null},
+        "country": {"data": {"id": "96", "type": "countries"}},
+        "state": {"data": {"id": "846", "type": "states"}}
+      }
+    }
+  ]
+}
