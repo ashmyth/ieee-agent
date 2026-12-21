@@ -1,4 +1,4 @@
-# `ieee-agent` — Agentic AI for IEEE Chapter Operations & Compliance
+# `Knotless` — Agentic AI for IEEE Chapter Operations & Compliance
 
 Built for **Agentic AI for IEEE (Track 3: Chapter Operations)** — *IEEE Computer Society Kerala Chapter · IEEE YESS 2026*.
 
